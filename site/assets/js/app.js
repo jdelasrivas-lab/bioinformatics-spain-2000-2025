@@ -71,19 +71,21 @@
   const reviewStorageKey = 'topic-review:' + corpusFingerprint + ':topic-review:hierarchy-leiden05:v1';
   const state = {
     solution: DEFAULT_SOLUTION, group: '', subgroup: '', page: 0, scope: 'global',
-    mapMode: 'parents', labelMode: 'names', selectedPMID: null
+    mapMode: 'parents', labelMode: 'names_counts', selectedPMID: null
   };
   const docs = corpus.docs.map((record, i) => ({ ...record, i, x: +record.UMAP1, y: +record.UMAP2 }));
   const byPMID = new Map(docs.map(record => [String(record.PMID), record]));
   const leafIDs = [...Object.keys(corpus.names.subtopic_names),
     ...Object.keys(corpus.names.parent_names).filter(id => !corpus.names.selected_k[id])];
-  const PARENT_COLORS = ['#297eaa', '#d58a36', '#438e69', '#8a6aab', '#be6570'];
-  const OTHER_COLORS = ['#297eaa', '#6ea4c1', '#cf8433', '#d8a65a', '#438e69', '#86aa70',
-    '#bd5c66', '#d78d91', '#8a6aab', '#b09bc5', '#a37e5e', '#bd9a84', '#a86595',
-    '#cd95b7', '#596979', '#89939c', '#93822b', '#c0ac59', '#398f98', '#7bb7bb'];
-  const LEAF_COLORS = ['#287fac', '#ca7f2a', '#4a9465', '#b95060', '#8163a5', '#99754e',
-    '#b46f9d', '#6c7a87', '#8b902e', '#2c9ca0', '#4a568a', '#678048', '#8b8cc3',
-    '#a86c84', '#a77834', '#4d7f77'];
+  // High-contrast categorical palettes for the white map background.
+  const PARENT_COLORS = ['#0072B2', '#E69F00', '#009E73', '#CC79A7', '#D55E00'];
+  const OTHER_COLORS = ['#0072B2', '#E69F00', '#009E73', '#CC79A7', '#D55E00',
+    '#6A3D9A', '#4D4D4D', '#56B4E9', '#B2182B', '#8A9B00', '#008B8B',
+    '#A65628', '#E7298A', '#344B9B', '#C49A00', '#1B7837', '#8C510A',
+    '#7B3294', '#E64B35', '#607D8B'];
+  const LEAF_COLORS = ['#0072B2', '#8C510A', '#009E73', '#6A3D9A', '#E69F00',
+    '#B2182B', '#008B8B', '#E7298A', '#8A9B00', '#344B9B', '#A65628',
+    '#56B4E9', '#4D4D4D', '#7B3294', '#1B7837', '#D55E00'];
 
   // English display notes; original research annotations remain in the dataset.
   const interpretationNotes = {
@@ -358,19 +360,43 @@
   function drawLabels() {
     labelBoxes = [];
     if (state.labelMode === 'hidden') return;
-    const active = new Set(visibleDocs.map(categoryID));
-    const maxWidth = Math.max(95, Math.min(157, canvasWidth * 0.28));
+    const activeCounts = new Map();
+    for (const record of visibleDocs) {
+      const id = categoryID(record);
+      activeCounts.set(id, (activeCounts.get(id) || 0) + 1);
+    }
+    const showCounts = ['names_counts', 'counts'].includes(state.labelMode);
+    const nameFont = '700 12px system-ui';
+    const countFont = '400 11px system-ui';
+    const unitFont = '400 11px system-ui';
+    const countHeight = 15;
+    const lineHeight = 16;
+    const maxWidth = Math.max(95, Math.min(185, canvasWidth * 0.28));
     mapContext.save();
-    mapContext.font = state.labelMode === 'ids' ? 'bold 11px system-ui' : '500 10px system-ui';
     mapContext.textBaseline = 'top';
+    mapContext.textAlign = 'center';
     for (const anchor of anchors()) {
-      if (!active.has(anchor.key)) continue;
+      if (!activeCounts.has(anchor.key)) continue;
       const [px, py] = point(anchor);
       if (px < 0 || py < 0 || px > canvasWidth || py > canvasHeight) continue;
       const meta = categoryInfo(anchor.key);
-      const lines = state.labelMode === 'ids' ? [anchor.key] : wrapLabel(`${anchor.key} · ${meta.name}`, maxWidth);
-      const w = Math.min(canvasWidth - 35, Math.max(...lines.map(line => mapContext.measureText(line).width)) + 14);
-      const h = lines.length * 13 + 10;
+      mapContext.font = nameFont;
+      const lines = state.labelMode === 'counts' ? [] : state.labelMode === 'ids'
+        ? [anchor.key] : wrapLabel(`${anchor.key} · ${meta.name}`, maxWidth);
+      const nameWidth = Math.max(0, ...lines.map(line => mapContext.measureText(line).width));
+      const highlighted = activeCounts.get(anchor.key);
+      const countLine = showCounts ? (highlighted === anchor.count
+        ? `${formatNumber(anchor.count)} ${anchor.count === 1 ? 'article' : 'articles'}`
+        : `${formatNumber(highlighted)} / ${formatNumber(anchor.count)} articles`) : '';
+      const countValue = countLine.replace(/ articles?$/, '');
+      const countUnit = countLine ? countLine.slice(countValue.length + 1) : '';
+      mapContext.font = countFont;
+      const valueWidth = mapContext.measureText(countValue).width;
+      mapContext.font = unitFont;
+      const unitWidth = mapContext.measureText(countUnit).width;
+      const countWidth = countLine ? valueWidth + 5 + unitWidth : 0;
+      const w = Math.max(1, Math.min(canvasWidth - 35, Math.max(nameWidth, countWidth) + 18));
+      const h = lines.length * lineHeight + (countLine ? countHeight + (lines.length ? 4 : 0) : 0) + 12;
       let best = null, score = Infinity;
       for (let radius = 0; radius <= 240; radius += 24) {
         const steps = radius ? 12 : 1;
@@ -378,7 +404,7 @@
           const angle = j / steps * Math.PI * 2;
           const x = Math.max(22, Math.min(canvasWidth - w - 12, px - w / 2 + Math.cos(angle) * radius));
           const y = Math.max(36, Math.min(canvasHeight - h - 40, py - h / 2 + Math.sin(angle) * radius));
-          const box = { x, y, w, h, key: anchor.key, px, py, meta, lines };
+          const box = { x, y, w, h, key: anchor.key, px, py, meta, lines, countLine, countValue, countUnit, valueWidth, unitWidth, countWidth };
           const occupied = labelBoxes.reduce((sum, previous) => sum + overlap({ x: x - 4, y: y - 4, w: w + 8, h: h + 8 }, previous), 0);
           const candidate = occupied * 1000 + (x + w / 2 - px) ** 2 + (y + h / 2 - py) ** 2;
           if (candidate < score) { score = candidate; best = box; }
@@ -396,15 +422,35 @@
       mapContext.stroke();
     }
     for (const box of labelBoxes) {
-      mapContext.globalAlpha = 0.96;
+      mapContext.globalAlpha = 0.98;
       mapContext.fillStyle = '#ffffff';
       mapContext.fillRect(box.x, box.y, box.w, box.h);
       mapContext.globalAlpha = 1;
       mapContext.strokeStyle = box.meta.color;
-      mapContext.lineWidth = 0.9;
+      mapContext.lineWidth = 1;
       mapContext.strokeRect(box.x, box.y, box.w, box.h);
-      mapContext.fillStyle = '#193a35';
-      box.lines.forEach((line, i) => mapContext.fillText(line, box.x + 7, box.y + 5 + i * 13));
+      mapContext.fillStyle = box.meta.color;
+      mapContext.fillRect(box.x, box.y, box.w, 3);
+      mapContext.fillStyle = '#172D39';
+      mapContext.font = nameFont;
+      box.lines.forEach((line, i) => mapContext.fillText(line, box.x + box.w / 2,
+        box.y + 7 + i * lineHeight, Math.max(1, box.w - 14)));
+      if (box.countLine) {
+        const baseline = box.y + 7 + box.lines.length * lineHeight + (box.lines.length ? 4 : 0) + 11;
+        const scale = Math.min(1, Math.max(1, box.w - 14) / box.countWidth);
+        mapContext.save();
+        mapContext.translate(box.x + box.w / 2 - box.countWidth * scale / 2, baseline);
+        mapContext.scale(scale, 1);
+        mapContext.textAlign = 'left';
+        mapContext.textBaseline = 'alphabetic';
+        mapContext.font = countFont;
+        mapContext.fillStyle = '#526570';
+        mapContext.fillText(box.countValue, 0, 0);
+        mapContext.font = unitFont;
+        mapContext.fillStyle = '#526570';
+        mapContext.fillText(box.countUnit, box.valueWidth + 5, 0);
+        mapContext.restore();
+      }
     }
     mapContext.restore();
   }
@@ -415,7 +461,7 @@
 
   function draw() {
     mapContext.clearRect(0, 0, canvasWidth, canvasHeight);
-    mapContext.fillStyle = '#fafcfb';
+    mapContext.fillStyle = '#ffffff';
     mapContext.fillRect(0, 0, canvasWidth, canvasHeight);
     // Rebuild only when view geometry or filtering changes.
     const key = [canvasWidth, canvasHeight, zoom, panX, panY, state.solution, state.mapMode, state.group,
@@ -432,9 +478,9 @@
           if (show !== foreground) continue;
           const [x, y] = point(record);
           if (x < 0 || x > canvasWidth || y < 0 || y > canvasHeight) continue;
-          layer.fillStyle = show ? categoryInfo(categoryID(record)).color : '#d6e0da';
-          layer.globalAlpha = show ? 0.8 : 0.3;
-          layer.beginPath(); layer.arc(x, y, show ? (state.group ? 2.8 : 2.2) : 1.4, 0, Math.PI * 2); layer.fill();
+          layer.fillStyle = show ? categoryInfo(categoryID(record)).color : '#C7CDD1';
+          layer.globalAlpha = show ? 0.9 : 0.25;
+          layer.beginPath(); layer.arc(x, y, show ? (state.group ? 2.5 : 2.0) : 1.4, 0, Math.PI * 2); layer.fill();
           if (show) positions.push({ record, x, y });
         }
       }
@@ -458,6 +504,8 @@
     mapContext.font = '600 10px system-ui';
     mapContext.fillText(isLeafView() ? 'BiomedBERT · proposed local subtopics' : 'BiomedBERT · broad research groups', 17, 21);
     drawLabels();
+    $('mapViewNote').textContent = ['names_counts', 'counts'].includes(state.labelMode)
+      ? 'Labels show mapped articles per category (highlighted / total when filtered).' : '';
     $('zoomLevel').textContent = Math.round(zoom * 100) + '%';
   }
 
@@ -968,6 +1016,8 @@
   function initializeInterface() {
     setOptions($('solution'), Object.keys(corpus.solutions).map(key => [key,
       solutionName(key) + (key === DEFAULT_SOLUTION ? ' · proposed hierarchy' : '')]), state.solution);
+    setOptions($('labelMode'), [['names_counts', 'Names + article counts'], ['names', 'Names'],
+      ['ids', 'IDs'], ['counts', 'Article counts'], ['hidden', 'Hidden']], state.labelMode);
     setOptions($('year'), [['', 'All years'], ...[...new Set(docs.map(record => record.Year))].sort().reverse().map(year => [year, year])], '');
     $('corpusCount').textContent = formatNumber(corpus.provenance.corpus_articles);
     $('plottedCount').textContent = formatNumber(docs.length);
