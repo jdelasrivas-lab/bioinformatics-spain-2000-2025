@@ -369,8 +369,8 @@
     const nameFont = '700 12px system-ui';
     const countFont = '400 11px system-ui';
     const unitFont = '400 11px system-ui';
-    const countHeight = 15;
-    const lineHeight = 16;
+    const countHeight = 13;
+    const lineHeight = 14;
     const maxWidth = Math.max(95, Math.min(185, canvasWidth * 0.28));
     mapContext.save();
     mapContext.textBaseline = 'top';
@@ -396,7 +396,7 @@
       const unitWidth = mapContext.measureText(countUnit).width;
       const countWidth = countLine ? valueWidth + 5 + unitWidth : 0;
       const w = Math.max(1, Math.min(canvasWidth - 35, Math.max(nameWidth, countWidth) + 18));
-      const h = lines.length * lineHeight + (countLine ? countHeight + (lines.length ? 4 : 0) : 0) + 12;
+      const h = lines.length * lineHeight + (countLine ? countHeight : 0) + 10;
       let best = null, score = Infinity;
       for (let radius = 0; radius <= 240; radius += 24) {
         const steps = radius ? 12 : 1;
@@ -412,46 +412,57 @@
       }
       if (best) labelBoxes.push(best);
     }
+        // Draw subtle connectors only when labels are displaced.
     for (const box of labelBoxes) {
+      const targetX = Math.max(box.x, Math.min(box.x + box.w, box.px));
+      const targetY = Math.max(box.y, Math.min(box.y + box.h, box.py));
+
+      if (Math.hypot(targetX - box.px, targetY - box.py) < 4) continue;
+
       mapContext.strokeStyle = box.meta.color;
-      mapContext.lineWidth = 0.8;
-      mapContext.globalAlpha = 0.7;
+      mapContext.lineWidth = 0.7;
+      mapContext.globalAlpha = 0.35;
+
       mapContext.beginPath();
       mapContext.moveTo(box.px, box.py);
-      mapContext.lineTo(Math.max(box.x, Math.min(box.x + box.w, box.px)), Math.max(box.y, Math.min(box.y + box.h, box.py)));
+      mapContext.lineTo(targetX, targetY);
       mapContext.stroke();
     }
+    // Draw compact translucent labels.
     for (const box of labelBoxes) {
-      mapContext.globalAlpha = 0.98;
-      mapContext.fillStyle = '#ffffff';
-      mapContext.fillRect(box.x, box.y, box.w, box.h);
       mapContext.globalAlpha = 1;
-      mapContext.strokeStyle = box.meta.color;
-      mapContext.lineWidth = 1;
-      mapContext.strokeRect(box.x, box.y, box.w, box.h);
-      mapContext.fillStyle = box.meta.color;
-      mapContext.fillRect(box.x, box.y, box.w, 3);
-      mapContext.fillStyle = '#172D39';
+
+      // Translucent background.
+      mapContext.fillStyle = 'rgba(255, 255, 255, 0.80)';
+      mapContext.beginPath();
+      mapContext.roundRect(box.x, box.y, box.w, box.h, 5);
+      mapContext.fill();
+
+      const centerX = box.x + box.w / 2;
+      const textWidth = Math.max(1, box.w - 14);
+
+      mapContext.textAlign = 'center';
+      mapContext.textBaseline = 'top';
+
+      // Group name.
       mapContext.font = nameFont;
-      box.lines.forEach((line, i) => mapContext.fillText(line, box.x + box.w / 2,
-        box.y + 7 + i * lineHeight, Math.max(1, box.w - 14)));
+      mapContext.fillStyle = '#172D39';
+
+      box.lines.forEach((line, i) => {
+        const y = box.y + 5 + i * lineHeight;
+        mapContext.fillText(line, centerX, y, textWidth);
+      });
+
+      // Article count.
       if (box.countLine) {
-        const baseline = box.y + 7 + box.lines.length * lineHeight + (box.lines.length ? 4 : 0) + 11;
-        const scale = Math.min(1, Math.max(1, box.w - 14) / box.countWidth);
-        mapContext.save();
-        mapContext.translate(box.x + box.w / 2 - box.countWidth * scale / 2, baseline);
-        mapContext.scale(scale, 1);
-        mapContext.textAlign = 'left';
-        mapContext.textBaseline = 'alphabetic';
+        const y = box.y + 5 + box.lines.length * lineHeight;
+
         mapContext.font = countFont;
-        mapContext.fillStyle = '#526570';
-        mapContext.fillText(box.countValue, 0, 0);
-        mapContext.font = unitFont;
-        mapContext.fillStyle = '#526570';
-        mapContext.fillText(box.countUnit, box.valueWidth + 5, 0);
-        mapContext.restore();
+        mapContext.fillStyle = '#465760';
+        mapContext.fillText(box.countLine, centerX, y, textWidth);
       }
     }
+
     mapContext.restore();
   }
 
