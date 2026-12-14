@@ -88,10 +88,9 @@
               <span class="section-number">01</span>
               <div>
                 <h2 id="exploreTitle">Explore the scientific landscape</h2>
-                <p>Each point is an article. Discover the themes behind the publications.</p>
+                <p>Each point is an article. Discover the themes behind the publications. Semantic topic map.</p>
               </div>
             </div>
-            <span class="tag"><span class="dot"></span> BiomedBERT · UMAP</span>
           </div>
           <div class="surface">
             <div class="explorer-toolbar">
@@ -111,7 +110,6 @@
             <div class="explorer-grid" id="mapGrid">
               <div class="map-panel">
                 <div class="map-topline">
-                  <span class="map-title"><span class="dot" style="color:var(--accent)"></span> Semantic topic map</span>
                   <div class="controls-inline">
                     <label for="mapMode">Colour</label>
                     <select id="mapMode">
@@ -120,8 +118,10 @@
                     </select>
                     <label for="labelMode">Labels</label>
                     <select id="labelMode">
+                      <option value="names_counts" selected>Names + article counts</option>
                       <option value="names">Names</option>
                       <option value="ids">IDs</option>
+                      <option value="counts">Article counts</option>
                       <option value="hidden">Hidden</option>
                     </select>
                   </div>
@@ -302,7 +302,6 @@
                 <p>Compare separation and reproducibility across clustering solutions.</p>
               </div>
             </div>
-            <span class="tag">5 random seeds per alternative</span>
           </div>
           <div class="surface">
             <div class="metrics-top">
