@@ -433,7 +433,7 @@
       mapContext.globalAlpha = 1;
 
       // Translucent background.
-      mapContext.fillStyle = 'rgba(255, 255, 255, 0.80)';
+      mapContext.fillStyle = 'rgba(255, 255, 255, 0.75)';
       mapContext.beginPath();
       mapContext.roundRect(box.x, box.y, box.w, box.h, 5);
       mapContext.fill();
