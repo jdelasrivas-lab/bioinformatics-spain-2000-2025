@@ -1,15 +1,27 @@
 /**
- * Bioinformatics in Spain — browser application for the research explorer.
+ * Bioinformatics in Spain — Research Explorer.
  *
- * Loaded as a classic deferred script: no bundler or additional runtime modules.
- * The corpus is fetched once; filtering, review storage and exports run locally.
- * Original coordinates, assignments and quantitative results are never rewritten.
- * Keep HTML IDs, export schemas and the existing review storage key compatible.
+ * Browser-only application, loaded as a deferred classic script.
+ *
+ * Responsibilities
+ * - Load the supplied publication corpus and optional bibliographic metadata.
+ * - Search, filter and render the original UMAP coordinates and clustering
+ *   assignments without recomputing the scientific analysis.
+ * - Maintain browser-local topic reviews and generate downloadable exports.
+ * - Present the supplied clustering evaluation and methodological provenance.
+ *
+ * Integration contracts
+ * - index.html defines stable element IDs and ARIA controls.
+ * - styles.css and publication-table.css own appearance and interaction states.
+ * - Preserve publication identifiers, review storage keys, corpus fingerprints
+ *   and export field names so existing data and reviews remain compatible.
+ * - The corpus is read-only. Derived records, selections and reviews are
+ *   maintained separately from the supplied research data.
  */
 (async () => {
   'use strict';
 
-  // Application defaults and limits shared by UI handlers and import validation.
+  // 1. Application configuration and shared utilities.
   const DEFAULT_SOLUTION = 'leiden_r0.5';
   const PAGE_SIZE = 50;
   const SEARCH_DEBOUNCE_MS = 120;
@@ -31,12 +43,13 @@
   const formatNumber = value => Number(value).toLocaleString('en-GB');
   const pubmedURL = pmid => `https://pubmed.ncbi.nlm.nih.gov/${encodeURIComponent(pmid)}/`;
 
+  // 2. Dataset loading, derived records and application state.
+
   /**
    * Load the external corpus relative to the HTML document, including on GitHub Pages.
    * Fail before event registration if essential records or provenance are missing.
    * @returns {Promise<object>} Parsed research data; source arrays remain untouched.
    */
-
   async function loadCorpus() {
     const response = await fetch('./data/corpus.json');
     if (!response.ok) {
@@ -73,19 +86,65 @@
     solution: DEFAULT_SOLUTION, group: '', subgroup: '', page: 0, scope: 'global',
     mapMode: 'parents', labelMode: 'names_counts', selectedPMID: null
   };
-  const docs = corpus.docs.map((record, i) => ({ ...record, i, x: +record.UMAP1, y: +record.UMAP2 }));
+  // Normalize user queries and bibliographic metadata consistently.
+  const normalizeSearch = value => String(value ?? '')
+    .normalize('NFD').replace(/\p{M}/gu, '')
+    .toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+
+  // Metadata is optional: keep title and PMID searches available when it
+  // cannot be loaded. Associations are made by PMID, not array position.
+
+  let publicationMetadata = {};
+  try {
+    const response = await fetch('./data/publication_metadata.json');
+    if (!response.ok) throw new Error('HTTP ' + response.status);
+    publicationMetadata = await response.json();
+    if (!publicationMetadata || typeof publicationMetadata !== 'object'
+        || Array.isArray(publicationMetadata)) {
+      throw new Error('Invalid publication metadata.');
+    }
+  } catch (error) {
+    publicationMetadata = {};
+    showError('Publication metadata could not be loaded. Title and PMID search remain available.', error);
+  }
+
+  const docs = corpus.docs.map((record, i) => {
+    const meta = publicationMetadata[String(record.PMID)] || {};
+    const Authors = Array.isArray(meta.Authors) ? meta.Authors : [];
+    const Affiliations = Array.isArray(meta.Affiliations) ? meta.Affiliations : [];
+    return {
+      ...record, Authors, Affiliations, i, x: +record.UMAP1, y: +record.UMAP2
+    };
+  });
   const byPMID = new Map(docs.map(record => [String(record.PMID), record]));
   const leafIDs = [...Object.keys(corpus.names.subtopic_names),
     ...Object.keys(corpus.names.parent_names).filter(id => !corpus.names.selected_k[id])];
-  // High-contrast categorical palettes for the white map background.
-  const PARENT_COLORS = ['#0072B2', '#E69F00', '#009E73', '#CC79A7', '#D55E00'];
-  const OTHER_COLORS = ['#0072B2', '#E69F00', '#009E73', '#CC79A7', '#D55E00',
-    '#6A3D9A', '#4D4D4D', '#56B4E9', '#B2182B', '#8A9B00', '#008B8B',
-    '#A65628', '#E7298A', '#344B9B', '#C49A00', '#1B7837', '#8C510A',
-    '#7B3294', '#E64B35', '#607D8B'];
-  const LEAF_COLORS = ['#0072B2', '#8C510A', '#009E73', '#6A3D9A', '#E69F00',
-    '#B2182B', '#008B8B', '#E7298A', '#8A9B00', '#344B9B', '#A65628',
-    '#56B4E9', '#4D4D4D', '#7B3294', '#1B7837', '#D55E00'];
+  // 3. Categorical colours and interpretation of the supplied hierarchy.
+
+  const PARENT_COLORS = [
+    '#332288', '#117733', '#DDCC77', '#CC79A7', '#D55E00'
+  ];
+
+  const OTHER_COLORS = [
+    '#332288', '#117733', '#DDCC77', '#CC79A7', '#D55E00',
+    '#56B4E9', '#303030', '#9C7815', '#003E68', '#66C2A5',
+    '#F5C45A', '#73385B', '#903C16', '#328FC9', '#005A42',
+    '#986500', '#A95387', '#E7AF98', '#6E9AB8', '#30765E',
+    '#BD892E', '#A9A9A9', '#895DA3', '#C18D72', '#255995',
+    '#B3CDE3', '#859758', '#747A83', '#DEBCD0', '#6F5244'
+  ];
+
+  const SUBTOPIC_COLORS = {
+    '1.1': '#211B62', '1.2': '#332288', '1.3': '#5963AE',
+    '1.4': '#738FC8', '1.5': '#98B0DF',
+    '2.1': '#004C2E', '2.2': '#117733', '2.3': '#44AA99',
+    '2.4': '#82C8A0',
+    '3.1': '#9C7815', '3.2': '#C2AA46', '3.3': '#DDCC77',
+    '4.1': '#8A4A73', '4.2': '#CC79A7', '4.3': '#E1A6C5'
+  };
+  const LEAF_COLORS = leafIDs.map(id =>
+    SUBTOPIC_COLORS[id] || PARENT_COLORS[Number(String(id).split('.')[0]) - 1] || '#697B88'
+  );
 
   // English display notes; original research annotations remain in the dataset.
   const interpretationNotes = {
@@ -96,12 +155,13 @@
     '5': 'Retained without thematic subdivision. This includes reviews, perspectives, infrastructure, training and translation. Although K = 2 is perfectly reproducible across seeds and has the highest local silhouette, the examples do not define two clear scientific branches. Grouping may reflect article style or type. Do not treat every record as a review without checking publication types. Expert review is still needed.'
   };
 
+  // 4. Review persistence, topic names and selection controls.
+
   const nameKey = (group, sub = '') => sub ? 'sub:' + sub : `parent:${state.solution}:${group}`;
 
   /**
    * Accept only review identifiers that belong to the supplied hierarchy or solution.
    */
-
   function validReviewKey(key) {
     if (key.startsWith('sub:')) return Object.hasOwn(corpus.names.subtopic_names, key.slice(4));
     if (!key.startsWith('parent:')) return false;
@@ -113,7 +173,6 @@
    * Normalize review entries and enforce the same text limits as the editor.
    * Invalid entries are ignored when loading optional local state.
    */
-
   function cleanReviews(input) {
     if (!input || typeof input !== 'object' || Array.isArray(input)) return {};
     const output = {};
@@ -127,7 +186,6 @@
   /**
    * Merge optional bootstrap reviews with browser edits; browser entries take precedence.
    */
-
   function loadReviews() {
     let initial = {};
     try {
@@ -169,7 +227,6 @@
   /**
    * Build select options with textContent so labels are never interpreted as markup.
    */
-
   function setOptions(element, options, value) {
     element.replaceChildren(...options.map(([key, text]) => {
       const option = document.createElement('option');
@@ -218,18 +275,169 @@
     return state.solution === DEFAULT_SOLUTION ? record.subtopic_id : '';
   }
 
-  /**
-   * Filter and sort derived records, then clamp pagination to the available results.
-   * The original corpus records and coordinate arrays remain unchanged.
-   */
+  // 5. Publication search and filtering.
+  // Search uses normalized whole words and author signatures. It is not
+  // author-identity disambiguation: identical signatures can denote different people.
+  const searchWords = value => normalizeSearch(value).split(' ').filter(Boolean);
+  const authorIndex = new Map();
 
+  /**
+   * Index a bibliographic name once, retaining its original signature for display.
+   * Recognise surname/initial forms and conservative full-name aliases.
+   */
+  function indexAuthor(value) {
+    const raw = String(value).trim();
+    if (authorIndex.has(raw)) return authorIndex.get(raw);
+    const normalized = normalizeSearch(raw);
+    const parts = raw.normalize('NFD').replace(/\p{M}/gu, '')
+      .replace(/[^\p{L}\p{N}]+/gu, ' ').trim().split(/\s+/).filter(Boolean);
+    const givenInitials = [];
+    // PubMed abbreviated author signatures normally place initials at the end.
+    while (parts.length > 1 && /^[A-Z]{1,5}$/.test(parts[parts.length - 1])) {
+      givenInitials.unshift(parts.pop());
+    }
+    let surname = '', initials = '';
+    if (givenInitials.length) {
+      surname = normalizeSearch(parts.join(' '));
+      initials = givenInitials.join('').toLowerCase();
+    } else if (raw.includes(',')) {
+      const [family, ...given] = raw.split(',');
+      surname = normalizeSearch(family);
+      initials = searchWords(given.join(' ')).map(word => word[0]).join('');
+    } else if (parts.length >= 2) {
+      // Full first-name-first signatures: form a conservative last-name alias.
+      surname = normalizeSearch(parts[parts.length - 1]);
+      initials = searchWords(parts.slice(0, -1).join(' ')).map(word => word[0]).join('');
+    }
+    const entry = { raw, normalized, surname, initials, words: new Set(searchWords(raw)) };
+    authorIndex.set(raw, entry);
+    return entry;
+  }
+
+  /** Match an entire author signature or its exact surname and initials. */
+
+  function matchesAuthor(entry, query, tokens) {
+    if (!query) return false;
+    if (query === entry.normalized) return true;
+    if (tokens.length === 1) return entry.words.has(tokens[0]);
+    if (entry.surname && query === entry.surname) return true;
+    if (!entry.surname || !entry.initials) return false;
+
+    const surname = entry.surname;
+    // Accept either surname-first or given-name-first, with exact surname words.
+    let given = '';
+    if (query.startsWith(surname + ' ')) given = query.slice(surname.length + 1);
+    else if (query.endsWith(' ' + surname)) given = query.slice(0, -(surname.length + 1));
+    else return false;
+    const words = given.split(' ').filter(Boolean);
+    if (!words.length) return false;
+
+    // Exact initials (AM, A M) or initials obtained from the full given names.
+    // Do not automatically equate a shorter signature (Rojas A) with Rojas AM.
+    if (words.every(word => word.length <= 2)) {
+      return words.join('') === entry.initials;
+    }
+    return words.join('') === entry.initials
+      || words.map(word => word[0]).join('') === entry.initials;
+  }
+
+  // Build per-publication token sets once; avoid re-normalizing every field
+  // on each debounced search event.
+
+  const publicationSearchIndex = docs.map(record => {
+    const authors = (record.Authors || []).map(indexAuthor);
+    return {
+      authors,
+      fields: {
+        Title: new Set(searchWords(record.Title)),
+        PMID: new Set(searchWords(record.PMID)),
+        Authors: new Set(authors.flatMap(author => [...author.words])),
+        Affiliations: new Set((record.Affiliations || []).flatMap(searchWords))
+      }
+    };
+  });
+
+  let activePublicationSearch = null;
+  let publicationMatches = new Map();
+
+  /**
+   * Resolve the query mode and matching author signatures once per input.
+   * Supported scopes: author(s), title, affiliation, city, institution and PMID.
+   * Unprefixed multi-word queries prefer recognised author signatures.
+   */
+  function preparePublicationSearch(value) {
+    const raw = String(value || '').trim();
+    if (activePublicationSearch?.raw === raw) return activePublicationSearch;
+    const prefix = raw.match(/^(author|authors|title|affiliation|city|institution|pmid)\s*:\s*(.*)$/i);
+    const requested = prefix ? prefix[1].toLowerCase() : 'auto';
+    const query = normalizeSearch(prefix ? prefix[2] : raw);
+    const tokens = query ? query.split(' ') : [];
+    let mode = requested;
+    const authorNames = new Set();
+
+    if (!raw) mode = 'none';
+    else if (mode === 'pmid' || (mode === 'auto' && /^\d+$/.test(query) && byPMID.has(query))) {
+      mode = 'pmid';
+    } else if (mode === 'author' || mode === 'authors' || (mode === 'auto' && tokens.length >= 2)) {
+      for (const entry of authorIndex.values()) {
+        if (matchesAuthor(entry, query, tokens)) authorNames.add(entry.raw);
+      }
+      // A recognisable multi-word author signature is searched within a single
+      // author, not across unrelated names, article titles and affiliations.
+      if (mode !== 'auto' || authorNames.size) mode = 'author';
+    }
+
+    if (['city', 'institution'].includes(mode)) mode = 'affiliation';
+    return {raw, query, tokens, mode, authorNames};
+  }
+
+  /**
+   * Evaluate a publication against a prepared query. Return matching author
+   * signatures and field names, or null when the publication does not match.
+   * These details are shared by the table and CSV export.
+   */
+  function publicationMatch(record, plan) {
+    if (plan.mode === 'none') return {authors: [], fields: []};
+    if (!plan.tokens.length) return null;
+    const index = publicationSearchIndex[record.i];
+
+    if (plan.mode === 'pmid') {
+      return String(record.PMID) === plan.query ? {authors: [], fields: ['PMID']} : null;
+    }
+    if (plan.mode === 'author') {
+      const authors = index.authors.filter(entry => plan.authorNames.has(entry.raw)).map(entry => entry.raw);
+      return authors.length ? {authors: [...new Set(authors)], fields: ['Authors']} : null;
+    }
+    const fieldNames = plan.mode === 'title' ? ['Title']
+      : plan.mode === 'affiliation' ? ['Affiliations']
+      : ['Title', 'PMID', 'Authors', 'Affiliations'];
+
+    // Whole normalised tokens prevent e.g. "ana" matching "analysis".
+    if (!plan.tokens.every(token => fieldNames.some(field => index.fields[field].has(token)))) return null;
+    const fields = fieldNames.filter(field => plan.tokens.some(token => index.fields[field].has(token)));
+    const authors = fields.includes('Authors')
+      ? index.authors.filter(entry => plan.tokens.some(token => entry.words.has(token))).map(entry => entry.raw)
+      : [];
+    return {authors: [...new Set(authors)], fields};
+  }
+
+  /**
+   * Derive the filtered, sorted publication list and clamp pagination.
+   * Original corpus records, coordinates and clustering labels are unchanged.
+   */
   function filterDocs() {
-    const query = $('search').value.trim().toLowerCase();
+    activePublicationSearch = preparePublicationSearch($('search').value);
+    publicationMatches = new Map();
     const year = $('year').value;
-    visibleDocs = docs.filter(record => (!state.group || recordGroup(record) === state.group)
-      && (!state.subgroup || record.subtopic_id === state.subgroup)
-      && (!year || String(record.Year) === year)
-      && (!query || `${record.Title} ${record.PMID}`.toLowerCase().includes(query)));
+    visibleDocs = docs.filter(record => {
+      if ((state.group && recordGroup(record) !== state.group)
+          || (state.subgroup && record.subtopic_id !== state.subgroup)
+          || (year && String(record.Year) !== year)) return false;
+      const match = publicationMatch(record, activePublicationSearch);
+      if (!match) return false;
+      if (activePublicationSearch.mode !== 'none') publicationMatches.set(record.i, match);
+      return true;
+    });
     const sort = $('sort').value;
     if (sort === 'newest') visibleDocs.sort((a, b) => +b.Year - +a.Year || a.i - b.i);
     if (sort === 'oldest') visibleDocs.sort((a, b) => +a.Year - +b.Year || a.i - b.i);
@@ -238,10 +446,11 @@
     state.page = Math.min(state.page, Math.max(0, Math.ceil(visibleDocs.length / PAGE_SIZE) - 1));
   }
 
+  // 6. Research group inspector.
+
   /**
    * Keep the inspector, review fields and descriptors aligned with the active selection.
    */
-
   function syncEditor() {
     const key = currentKey();
     for (const id of ['nameEdit', 'notesEdit', 'applyName', 'restoreName']) $(id).disabled = !key;
@@ -260,7 +469,8 @@
     $('groupNote').textContent = note || '';
   }
 
-  // Canvas rendering uses a cached offscreen layer while panning or zooming.
+  // 7. UMAP projection, canvas rendering and interaction.
+  // Reuse an offscreen point layer until geometry or filtering changes.
   const canvas = $('map'), mapContext = canvas.getContext('2d');
   if (!mapContext) {
     showError('Your browser cannot display the map canvas. Try a current browser.');
@@ -287,7 +497,6 @@
    * @param {{x: number, y: number}} record Original coordinates or a label anchor.
    * @returns {[number, number]} Canvas position after zoom and pan.
    */
-
   function point(record) {
     const scale = Math.min((canvasWidth - 62) / (maxX - minX), (canvasHeight - 62) / (maxY - minY));
     return [(record.x - (minX + maxX) / 2) * scale * zoom + canvasWidth / 2 + panX,
@@ -297,7 +506,6 @@
   /**
    * Size the backing canvas for the display pixel ratio and invalidate its cached layer.
    */
-
   function resize() {
     const rect = canvas.getBoundingClientRect();
     canvasWidth = Math.max(1, rect.width); canvasHeight = Math.max(1, rect.height);
@@ -313,7 +521,6 @@
    * Cache one label anchor per displayed category.
    * Use the article nearest the category mean, not an empty centroid position.
    */
-
   function anchors() {
     const key = state.solution + ':' + (isLeafView() ? 'leaves' : 'parents');
     if (anchorCache.has(key)) return anchorCache.get(key);
@@ -336,18 +543,6 @@
     return result;
   }
 
-  function wrapLabel(text, width) {
-    const lines = [];
-    let line = '';
-    for (const word of text.split(/\s+/)) {
-      const next = line ? line + ' ' + word : word;
-      if (line && mapContext.measureText(next).width > width) { lines.push(line); line = word; }
-      else line = next;
-    }
-    if (line) lines.push(line);
-    return lines;
-  }
-
   function overlap(a, b) {
     return Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x))
       * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
@@ -356,120 +551,145 @@
   /**
    * Place labels near their anchors while penalizing overlap with already placed labels.
    */
-
   function drawLabels() {
     labelBoxes = [];
     if (state.labelMode === 'hidden') return;
+    if (canvasWidth < 45 || canvasHeight < 75) return;
+
     const activeCounts = new Map();
     for (const record of visibleDocs) {
-      const id = categoryID(record);
-      activeCounts.set(id, (activeCounts.get(id) || 0) + 1);
+      const key = categoryID(record);
+      activeCounts.set(key, (activeCounts.get(key) || 0) + 1);
     }
-    const showCounts = ['names_counts', 'counts'].includes(state.labelMode);
-    const nameFont = '700 12px system-ui';
-    const countFont = '400 11px system-ui';
-    const unitFont = '400 11px system-ui';
-    const countHeight = 13;
-    const lineHeight = 14;
-    const maxWidth = Math.max(95, Math.min(185, canvasWidth * 0.28));
+    const totalCounts = new Map();
+    for (const record of docs) {
+      const key = categoryID(record);
+      totalCounts.set(key, (totalCounts.get(key) || 0) + 1);
+    }
+
+    const compact = isLeafView() || activeCounts.size > 8;
+    const availableWidth = Math.max(24, canvasWidth - 30);
+    const maxWidth = Math.min(availableWidth - 8,
+      compact ? Math.min(205, canvasWidth * 0.40) : Math.min(265, canvasWidth * 0.49));
+    const lineHeight = compact ? 13 : 14;
     mapContext.save();
+    mapContext.font = compact ? '600 10px system-ui' : '650 11px system-ui';
+    mapContext.textAlign = 'left';
     mapContext.textBaseline = 'top';
-    mapContext.textAlign = 'center';
+
+    // Use up to two balanced lines and keep the count attached to the title.
+    function inlineLines(title, count) {
+      const words = title.trim().split(/\s+/);
+      const last = words.pop() || '';
+      const segments = [...words, (last + ' ' + count).trim()];
+      const full = segments.join(' ');
+      if (segments.length < 2 || mapContext.measureText(full).width <= maxWidth) {
+        return [full];
+      }
+      let best = [full], score = Infinity;
+      for (let i = 1; i < segments.length; i++) {
+        const first = segments.slice(0, i).join(' ');
+        const second = segments.slice(i).join(' ');
+        const firstWidth = mapContext.measureText(first).width;
+        const secondWidth = mapContext.measureText(second).width;
+        const cost = Math.max(firstWidth, secondWidth) + Math.abs(firstWidth - secondWidth) * 0.12;
+        if (cost < score) { score = cost; best = [first, second]; }
+      }
+      return best;
+    }
+
+    // Approximate point density to favour less crowded label locations.
+    const cell = 20;
+    const density = new Map();
+    for (const item of positions) {
+      const key = Math.floor(item.x / cell) + ':' + Math.floor(item.y / cell);
+      density.set(key, (density.get(key) || 0) + 1);
+    }
+    function crowded(x, y, w, h) {
+      let count = 0;
+      for (let cx = Math.floor(x / cell); cx <= Math.floor((x + w) / cell); cx++) {
+        for (let cy = Math.floor(y / cell); cy <= Math.floor((y + h) / cell); cy++) {
+          count += density.get(cx + ':' + cy) || 0;
+        }
+      }
+      return count;
+    }
+
     for (const anchor of anchors()) {
-      if (!activeCounts.has(anchor.key)) continue;
+      const shown = activeCounts.get(anchor.key) || 0;
+      if (!shown) continue;
       const [px, py] = point(anchor);
       if (px < 0 || py < 0 || px > canvasWidth || py > canvasHeight) continue;
       const meta = categoryInfo(anchor.key);
-      mapContext.font = nameFont;
-      const lines = state.labelMode === 'counts' ? [] : state.labelMode === 'ids'
-        ? [anchor.key] : wrapLabel(`${anchor.key} · ${meta.name}`, maxWidth);
-      const nameWidth = Math.max(0, ...lines.map(line => mapContext.measureText(line).width));
-      const highlighted = activeCounts.get(anchor.key);
-      const countLine = showCounts ? (highlighted === anchor.count
-        ? `${formatNumber(anchor.count)} ${anchor.count === 1 ? 'article' : 'articles'}`
-        : `${formatNumber(highlighted)} / ${formatNumber(anchor.count)} articles`) : '';
-      const countValue = countLine.replace(/ articles?$/, '');
-      const countUnit = countLine ? countLine.slice(countValue.length + 1) : '';
-      mapContext.font = countFont;
-      const valueWidth = mapContext.measureText(countValue).width;
-      mapContext.font = unitFont;
-      const unitWidth = mapContext.measureText(countUnit).width;
-      const countWidth = countLine ? valueWidth + 5 + unitWidth : 0;
-      const w = Math.max(1, Math.min(canvasWidth - 35, Math.max(nameWidth, countWidth) + 18));
-      const h = lines.length * lineHeight + (countLine ? countHeight : 0) + 10;
+      const total = totalCounts.get(anchor.key) || shown;
+      const count = shown === total
+        ? `(${formatNumber(total)} ${total === 1 ? 'article' : 'articles'})`
+        : `(${formatNumber(shown)}/${formatNumber(total)} articles)`;
+      const title = state.labelMode === 'counts' ? ''
+        : state.labelMode === 'ids' ? anchor.key : `${anchor.key}. ${meta.name}`;
+      const showCount = state.labelMode === 'names_counts' || state.labelMode === 'counts';
+      const lines = inlineLines(title, showCount ? count : '');
+      const w = Math.min(availableWidth, Math.max(...lines.map(line => mapContext.measureText(line).width)) + 12);
+      const h = lines.length * lineHeight + 10;
       let best = null, score = Infinity;
       for (let radius = 0; radius <= 240; radius += 24) {
         const steps = radius ? 12 : 1;
         for (let j = 0; j < steps; j++) {
           const angle = j / steps * Math.PI * 2;
-          const x = Math.max(22, Math.min(canvasWidth - w - 12, px - w / 2 + Math.cos(angle) * radius));
-          const y = Math.max(36, Math.min(canvasHeight - h - 40, py - h / 2 + Math.sin(angle) * radius));
-          const box = { x, y, w, h, key: anchor.key, px, py, meta, lines, countLine, countValue, countUnit, valueWidth, unitWidth, countWidth };
-          const occupied = labelBoxes.reduce((sum, previous) => sum + overlap({ x: x - 4, y: y - 4, w: w + 8, h: h + 8 }, previous), 0);
-          const candidate = occupied * 1000 + (x + w / 2 - px) ** 2 + (y + h / 2 - py) ** 2;
-          if (candidate < score) { score = candidate; best = box; }
+          const x = Math.max(16, Math.min(canvasWidth - w - 10, px - w / 2 + Math.cos(angle) * radius));
+          const y = Math.max(30, Math.min(canvasHeight - h - 26, py - h / 2 + Math.sin(angle) * radius));
+          const box = {x, y, w, h, key: anchor.key, px, py, meta, lines};
+          const occupied = labelBoxes.reduce((sum, previous) =>
+            sum + overlap({x: x - 4, y: y - 4, w: w + 8, h: h + 8}, previous), 0);
+          const distance = (x + w / 2 - px) ** 2 + (y + h / 2 - py) ** 2;
+          const cost = occupied * 1200 + distance + crowded(x, y, w, h) * 18;
+          if (cost < score) { score = cost; best = box; }
         }
       }
       if (best) labelBoxes.push(best);
     }
-        // Draw subtle connectors only when labels are displaced.
+
+    // A subtle connector only when the label is displaced from its anchor.
     for (const box of labelBoxes) {
-      const targetX = Math.max(box.x, Math.min(box.x + box.w, box.px));
-      const targetY = Math.max(box.y, Math.min(box.y + box.h, box.py));
-
-      if (Math.hypot(targetX - box.px, targetY - box.py) < 4) continue;
-
+      const ex = Math.max(box.x, Math.min(box.x + box.w, box.px));
+      const ey = Math.max(box.y, Math.min(box.y + box.h, box.py));
+      if (Math.hypot(ex - box.px, ey - box.py) < 8) continue;
       mapContext.strokeStyle = box.meta.color;
-      mapContext.lineWidth = 0.7;
-      mapContext.globalAlpha = 0.35;
-
+      mapContext.lineWidth = 0.8;
+      mapContext.globalAlpha = 0.38;
       mapContext.beginPath();
       mapContext.moveTo(box.px, box.py);
-      mapContext.lineTo(targetX, targetY);
+      mapContext.lineTo(ex, ey);
       mapContext.stroke();
     }
-    // Draw compact translucent labels.
-    for (const box of labelBoxes) {
-      mapContext.globalAlpha = 1;
 
-      // Translucent background.
-      mapContext.fillStyle = 'rgba(255, 255, 255, 0.75)';
+    // Soft, tinted cards keep the points visible beneath the labels.
+    for (const box of labelBoxes) {
       mapContext.beginPath();
-      mapContext.roundRect(box.x, box.y, box.w, box.h, 5);
+      if (typeof mapContext.roundRect === 'function') {
+        mapContext.roundRect(box.x, box.y, box.w, box.h, 5);
+      } else {
+        mapContext.rect(box.x, box.y, box.w, box.h);
+      }
+      mapContext.globalAlpha = 0.82;
+      mapContext.fillStyle = '#ffffff';
+      mapContext.fill();
+      mapContext.globalAlpha = 0.12;
+      mapContext.fillStyle = box.meta.color;
       mapContext.fill();
 
-      const centerX = box.x + box.w / 2;
-      const textWidth = Math.max(1, box.w - 14);
-
-      mapContext.textAlign = 'center';
-      mapContext.textBaseline = 'top';
-
-      // Group name.
-      mapContext.font = nameFont;
-      mapContext.fillStyle = '#172D39';
-
+      mapContext.globalAlpha = 1;
+      mapContext.fillStyle = '#111111';
       box.lines.forEach((line, i) => {
-        const y = box.y + 5 + i * lineHeight;
-        mapContext.fillText(line, centerX, y, textWidth);
+        mapContext.fillText(line, box.x + 6, box.y + 5 + i * lineHeight, box.w - 12);
       });
-
-      // Article count.
-      if (box.countLine) {
-        const y = box.y + 5 + box.lines.length * lineHeight;
-
-        mapContext.font = countFont;
-        mapContext.fillStyle = '#465760';
-        mapContext.fillText(box.countLine, centerX, y, textWidth);
-      }
     }
-
     mapContext.restore();
   }
 
   /**
    * Reuse the article layer until geometry or filtering changes; draw selection and labels above it.
    */
-
   function draw() {
     mapContext.clearRect(0, 0, canvasWidth, canvasHeight);
     mapContext.fillStyle = '#ffffff';
@@ -498,10 +718,6 @@
       layerKey = key;
     }
     mapContext.drawImage(cachedLayer, 0, 0, canvasWidth, canvasHeight);
-    if (state.selectedPMID) {
-      const selected = positions.find(item => String(item.record.PMID) === state.selectedPMID);
-      if (selected) { mapContext.strokeStyle = '#112e39'; mapContext.lineWidth = 1.8; mapContext.beginPath(); mapContext.arc(selected.x, selected.y, 6, 0, Math.PI * 2); mapContext.stroke(); }
-    }
     mapContext.fillStyle = '#677c72';
     mapContext.font = '10px system-ui';
     mapContext.fillText('UMAP 1', canvasWidth - 63, canvasHeight - 12);
@@ -515,15 +731,59 @@
     mapContext.font = '600 10px system-ui';
     mapContext.fillText(isLeafView() ? 'BiomedBERT · proposed local subtopics' : 'BiomedBERT · broad research groups', 17, 21);
     drawLabels();
+    drawSelectedPublication();
     $('mapViewNote').textContent = ['names_counts', 'counts'].includes(state.labelMode)
       ? 'Labels show mapped articles per category (highlighted / total when filtered).' : '';
     $('zoomLevel').textContent = Math.round(zoom * 100) + '%';
   }
 
+  /** Draw the selected publication above the points and category labels. */
+  function drawSelectedPublication() {
+    if (!state.selectedPMID) return;
+    const selected = positions.find(item => String(item.record.PMID) === state.selectedPMID);
+    if (!selected) return;
+
+    const { x, y } = selected;
+    mapContext.save();
+
+    // Halo and outlined ring keep the selection visible over dense points.
+    mapContext.beginPath();
+    mapContext.arc(x, y, 13, 0, Math.PI * 2);
+    mapContext.fillStyle = 'rgba(20, 107, 98, 0.15)';
+    mapContext.fill();
+
+    mapContext.beginPath();
+    mapContext.arc(x, y, 7, 0, Math.PI * 2);
+    mapContext.strokeStyle = '#ffffff';
+    mapContext.lineWidth = 4;
+    mapContext.stroke();
+    mapContext.strokeStyle = '#146b62';
+    mapContext.lineWidth = 2;
+    mapContext.stroke();
+
+    const text = `PMID ${state.selectedPMID}`;
+    mapContext.font = '600 11px system-ui';
+    mapContext.textBaseline = 'middle';
+    const width = mapContext.measureText(text).width + 20;
+    const labelX = Math.max(4, Math.min(x + 16, canvasWidth - width - 4));
+    const labelY = Math.max(4, Math.min(y - 13, canvasHeight - 30));
+
+    mapContext.fillStyle = '#146b62';
+    mapContext.beginPath();
+    if (typeof mapContext.roundRect === 'function') {
+      mapContext.roundRect(labelX, labelY, width, 26, 5);
+    } else {
+      mapContext.rect(labelX, labelY, width, 26);
+    }
+    mapContext.fill();
+    mapContext.fillStyle = '#ffffff';
+    mapContext.fillText(text, labelX + 10, labelY + 13);
+    mapContext.restore();
+  }
+
   /**
    * Coalesce repeated interaction events into one draw per animation frame.
    */
-
   function requestDraw() {
     if (drawQueued) return;
     drawQueued = true;
@@ -554,7 +814,6 @@
   /**
    * Hit-test visible article positions within a ten-pixel radius (squared distance < 100).
    */
-
   function nearest(x, y) {
     let best = null, distance = 100;
     for (const position of positions) {
@@ -565,18 +824,77 @@
   }
   const labelAt = (x, y) => labelBoxes.find(box => x >= box.x && x <= box.x + box.w && y >= box.y && y <= box.y + box.h);
 
+  /**
+   * Clear the publication selection in the inspector, table and canvas.
+   * Group and search filters remain active.
+   */
+  function clearArticleSelection() {
+    if (!state.selectedPMID) return;
+    state.selectedPMID = null;
+
+    const info = $('articleInfo');
+    info.classList.remove('is-selected');
+    info.innerHTML = `
+      <div class="eyebrow">Selected publication</div>
+      <p>Select any point on the map to inspect its publication.</p>
+    `;
+
+    document.querySelectorAll('#articleTable tbody tr.selected')
+      .forEach(row => row.classList.remove('selected'));
+    $('tooltip').style.display = 'none';
+    requestDraw();
+  }
+
+  /** Render the selected publication and its optional bibliographic details. */
   function articleDetail(record) {
     state.selectedPMID = String(record.PMID);
+
     const group = recordGroup(record);
-    $('articleInfo').hidden = false;
-    $('articleInfo').innerHTML = `<div class="eyebrow">Selected publication</div><strong>${escapeHTML(record.Title)}</strong><p>${escapeHTML(record.Year)} · <a href="${pubmedURL(record.PMID)}" target="_blank" rel="noopener noreferrer">PMID ${escapeHTML(record.PMID)} ↗</a> · ${escapeHTML(displayName(group))}${state.solution === DEFAULT_SOLUTION && record.subtopic_id ? ' / ' + escapeHTML(displayName(group, record.subtopic_id)) : ''}</p>`;
+    const sub = recordSubtopic(record);
+    const info = $('articleInfo');
+    info.hidden = false;
+    info.classList.add('is-selected');
+
+    info.innerHTML = `
+      <div class="publication-status">
+        <span class="selection-dot"></span>
+        PUBLICATION SELECTED
+        <button id="clearPublication" class="publication-close" type="button"
+                aria-label="Clear publication selection" title="Clear selection">
+          &times;
+        </button>
+      </div>
+      <strong class="selected-publication-title">
+        ${escapeHTML(record.Title)}
+      </strong>
+      <div class="publication-metadata">
+        <span>${escapeHTML(record.Year)}</span>
+        <span>PMID ${escapeHTML(record.PMID)}</span>
+      </div>
+      <p>${escapeHTML(displayName(group, sub))}</p>
+      <a class="publication-link"
+         href="${pubmedURL(record.PMID)}"
+         target="_blank" rel="noopener noreferrer">
+        View publication on PubMed ↗
+      </a>
+      <details>
+        <summary>Authors &amp; affiliations</summary>
+        <p><strong>Authors:</strong> ${escapeHTML(record.Authors.join('; ') || 'Not available')}</p>
+        <p><strong>Affiliations:</strong> ${escapeHTML(record.Affiliations.join(' · ') || 'Not available')}</p>
+      </details>
+    `;
+
+    document.querySelectorAll('#articleTable tbody tr').forEach(row => {
+      const button = row.querySelector('button[data-pmid]');
+      row.classList.toggle('selected', button?.dataset.pmid === state.selectedPMID);
+    });
+    info.querySelector('.publication-close').addEventListener('click', clearArticleSelection);
     requestDraw();
   }
 
   /**
    * Zoom around a fixed canvas position so the point under the pointer stays in place.
    */
-
   function zoomAt(factor, x = canvasWidth / 2, y = canvasHeight / 2) {
     const next = Math.max(0.5, Math.min(20, zoom * factor));
     panX = x - canvasWidth / 2 - (x - canvasWidth / 2 - panX) * next / zoom;
@@ -591,8 +909,23 @@
    * Register pointer, wheel and keyboard interaction once.
    * Pointer capture preserves dragging when the pointer leaves the canvas.
    */
-
   function bindMapEvents() {
+    document.addEventListener('click', event => {
+      if (!state.selectedPMID) return;
+
+      const insideSelection = event.target.closest(
+        '.canvasbox, #articleInfo, #articleTable, .map-toolbar-actions'
+      );
+
+      if (!insideSelection) {
+        clearArticleSelection();
+      }
+    });
+    document.addEventListener('keydown', event => {
+      if (event.key === 'Escape') {
+        clearArticleSelection();
+      }
+    });
     canvas.addEventListener('pointerdown', event => {
       if (!event.isPrimary) return;
       drag = { x: event.clientX, y: event.clientY }; draggedDistance = 0;
@@ -621,8 +954,18 @@
       if (draggedDistance > 4) return;
       const bounds = canvas.getBoundingClientRect(), x = event.clientX - bounds.left, y = event.clientY - bounds.top;
       const label = labelAt(x, y), hit = nearest(x, y);
-      if (label) focusCategory(label.key);
-      else if (hit) articleDetail(hit.record);
+      if (label) {
+        clearArticleSelection();
+        focusCategory(label.key);
+      } else if (hit) {
+        if (state.selectedPMID === String(hit.record.PMID)) {
+          clearArticleSelection();
+        } else {
+          articleDetail(hit.record);
+        }
+      } else {
+        clearArticleSelection();
+      }
     });
     canvas.addEventListener('pointercancel', () => { drag = null; });
     canvas.addEventListener('lostpointercapture', () => { drag = null; });
@@ -646,21 +989,63 @@
     });
   }
 
-  // Paginated table provides a keyboard-accessible alternative to the canvas.
+  // 8. Publication browser and coordinated view updates.
 
   /**
-   * Render one page of matching articles and the independently supplied interpretation examples.
+   * Render the first three authors and any later matching signatures in their
+   * original order. Ellipsis controls mark omitted names. The full list
+   * replaces the preview when expanded rather than repeating visible authors.
    */
+  function renderAuthorCell(record) {
+    const authors = Array.isArray(record.Authors) ? record.Authors : [];
+    if (!authors.length) return '—';
+    const matched = new Set(publicationMatches.get(record.i)?.authors || []);
+    const format = author => matched.has(author)
+      ? '<strong>' + escapeHTML(author) + '</strong>'
+      : escapeHTML(author);
+    const full = authors.map(format).join(', ');
+    const displayed = [];
+    let last = -1;
+    let omitted = false;
+    const ellipsis = '<button type="button" class="authors-ellipsis" aria-expanded="false" aria-label="Show all authors" title="Show all authors">…</button>';
+    authors.forEach((author, i) => {
+      if (i >= 3 && !matched.has(author)) return;
+      if (last >= 0) {
+        if (i > last + 1) {
+          displayed.push(' ' + ellipsis + ' ');
+          omitted = true;
+        } else {
+          displayed.push(', ');
+        }
+      }
+      displayed.push(format(author));
+      last = i;
+    });
+    if (last < authors.length - 1) {
+      displayed.push(' ' + ellipsis);
+      omitted = true;
+    }
+    const preview = displayed.join('');
+    if (!omitted) return preview;
+    return '<span class="authors-preview">' + preview + '</span>'
+      + '<span class="authors-expanded" hidden>' + full
+      + ' <button type="button" class="authors-ellipsis authors-collapse" aria-expanded="true" aria-label="Show fewer authors" title="Show fewer authors">−</button></span>';
+  }
 
+  /**
+   * Render one page of filtered articles. Interpretation examples are supplied
+   * independently and intentionally do not follow the search or year filters.
+   */
   function renderArticles() {
     const start = state.page * PAGE_SIZE;
     const records = visibleDocs.slice(start, start + PAGE_SIZE);
     const rows = records.map(record => {
       const group = recordGroup(record);
       const sub = recordSubtopic(record);
-      return `<tr${String(record.PMID) === state.selectedPMID ? ' class="selected"' : ''}><td><a href="${pubmedURL(record.PMID)}" target="_blank" rel="noopener noreferrer">${escapeHTML(record.PMID)} ↗</a></td><td>${escapeHTML(record.Year)}</td><td class="topic-cell"><span>${escapeHTML(sub || group)}</span>${escapeHTML(displayName(group, sub))}</td><td class="title-cell"><button class="article-title-button" data-pmid="${escapeHTML(record.PMID)}">${escapeHTML(record.Title)}</button></td></tr>`;
+
+      return `<tr${String(record.PMID) === state.selectedPMID ? ' class="selected"' : ''}><td><a href="${pubmedURL(record.PMID)}" target="_blank" rel="noopener noreferrer">${escapeHTML(record.PMID)} ↗</a></td><td>${escapeHTML(record.Year)}</td><td class="topic-cell"><span>${escapeHTML(sub || group)}</span>${escapeHTML(displayName(group, sub))}</td><td class="authors-cell">${renderAuthorCell(record)}</td><td class="title-cell"><button class="article-title-button" data-pmid="${escapeHTML(record.PMID)}">${escapeHTML(record.Title)}</button></td></tr>`;
     }).join('');
-    $('articleTable').innerHTML = `<table><caption class="sr-only">Publication records matching the current filters</caption><thead><tr><th scope="col">PMID</th><th scope="col">Year</th><th scope="col">Research topic</th><th scope="col">Publication title</th></tr></thead><tbody>${rows || '<tr><td colspan="4" class="empty-results">No articles match these filters. Try a different title, PMID or year.</td></tr>'}</tbody></table>`;
+    $('articleTable').innerHTML = `<table><caption class="sr-only">Publication records matching the current filters</caption><colgroup><col class="pub-col-pmid"><col class="pub-col-year"><col class="pub-col-topic"><col class="pub-col-authors"><col class="pub-col-title"></colgroup><thead><tr><th scope="col">PMID</th><th scope="col">Year</th><th scope="col">Research topic</th><th scope="col">Authors</th><th scope="col">Publication title</th></tr></thead><tbody>${rows || '<tr><td colspan="5" class="empty-results">No articles match these filters. Try a different search or year.</td></tr>'}</tbody></table>`;
     $('articlePage').textContent = visibleDocs.length ? `${formatNumber(start + 1)}–${formatNumber(Math.min(start + PAGE_SIZE, visibleDocs.length))} of ${formatNumber(visibleDocs.length)}` : 'No results';
     $('prevArticles').disabled = state.page === 0;
     $('nextArticles').disabled = start + PAGE_SIZE >= visibleDocs.length;
@@ -671,15 +1056,16 @@
       examples = state.subgroup ? corpus.subexamples.filter(record => record.subtopic_id === state.subgroup)
         : corpus.solutions[state.solution].examples.filter(record => String(record.tema_id) === state.group);
     }
-    $('examples').innerHTML = state.group ? `<h3>Example articles for interpretation</h3><p>Supplied examples of the selected topic. These examples are independent of the title and year filters.</p>${examples.map(record => `<details><summary>${escapeHTML(record.Title)}</summary><p class="muted">${record.tipo === 'central' ? 'Central example' : record.tipo === 'aleatorio' ? 'Random example' : 'Supplied example'} · <a href="${pubmedURL(record.PMID)}" target="_blank" rel="noopener noreferrer">PMID ${escapeHTML(record.PMID)} ↗</a></p><p>${escapeHTML(record.Abstract)}</p></details>`).join('') || '<p>No examples were supplied for this topic.</p>'}` : '';
+    $('examples').innerHTML = state.group ? `<h3>Example articles for interpretation</h3><p>Supplied examples of the selected topic. These examples are independent of the publication search and year filters.</p>${examples.map(record => `<details><summary>${escapeHTML(record.Title)}</summary><p class="muted">${record.tipo === 'central' ? 'Central example' : record.tipo === 'aleatorio' ? 'Random example' : 'Supplied example'} · <a href="${pubmedURL(record.PMID)}" target="_blank" rel="noopener noreferrer">PMID ${escapeHTML(record.PMID)} ↗</a></p><p>${escapeHTML(record.Abstract)}</p></details>`).join('') || '<p>No examples were supplied for this topic.</p>'}` : '';
   }
+
+  /** Synchronize the filtered table, inspector, legend and map selection. */
 
   function update() {
     const hierarchy = state.solution === DEFAULT_SOLUTION;
     if (!hierarchy) state.mapMode = 'parents';
     $('mapMode').value = state.mapMode;
     $('mapMode').querySelector('option[value="subgroups"]').disabled = !hierarchy;
-    $('allSubgroups').disabled = !hierarchy;
     filterDocs();
     syncEditor();
     renderLegend();
@@ -687,17 +1073,16 @@
     requestDraw();
     if (state.selectedPMID) {
       const selected = byPMID.get(state.selectedPMID);
-      if (!selected || !visibleDocIndices.has(selected.i)) { state.selectedPMID = null; $('articleInfo').hidden = true; }
+      if (!selected || !visibleDocIndices.has(selected.i)) clearArticleSelection();
       else articleDetail(selected);
     }
   }
 
-  // Quantitative comparison: summaries and individual seeds use original values.
+  // 9. Clustering evaluation: supplied summaries and individual seeds.
 
   /**
    * Map supplied global or local summary fields into a shared display shape without recalculation.
    */
-
   function summaries() {
     if (state.scope === 'global') return Object.entries(corpus.solutions).map(([key, item]) => ({
       key, mean: +item.summary.silhouette_original_media, sd: +item.summary.silhouette_original_sd,
@@ -714,7 +1099,6 @@
   /**
    * Normalize global and local seed field names while preserving their supplied values.
    */
-
   function seeds() {
     if (state.scope === 'global') return corpus.seedMetrics.map(item => ({ key: item.solucion,
       seed: +item.seed, groups: +item.grupos, silhouette: +item.silhouette_original,
@@ -734,7 +1118,6 @@
   /**
    * Retain integer values and the existing six-decimal precision used by metric tables.
    */
-
   function formatMetricValue(value) {
     if (typeof value === 'number') {
       return Number.isInteger(value) ? value : value.toFixed(6);
@@ -754,9 +1137,10 @@
   /**
    * Render original seed values and supplied mean ± standard deviation as an accessible SVG.
    */
-
   function plotMetrics(rows, runs) {
-    const width = 1050, left = 180, right = 105, top = 32, rowHeight = 28;
+    const compact = state.scope === 'global' && !showAllGlobalSolutions;
+    const width = 1050, left = state.scope === 'global' ? 250 : 180, right = 105;
+    const top = 32, rowHeight = 28;
     const height = top + rows.length * rowHeight + 38;
     const values = [...runs.map(row => row.silhouette), ...rows.flatMap(row => [row.mean - row.sd, row.mean + row.sd])].filter(Number.isFinite);
     const low = Math.min(0, ...values) - 0.003, high = Math.max(...values) + 0.004;
@@ -769,18 +1153,19 @@
     rows.forEach((row, i) => {
       const y = top + i * rowHeight, color = isChosen(row) ? '#146b62' : '#75887c';
       if (isChosen(row)) svg += `<rect x="0" y="${y - 13}" width="${width}" height="27" rx="4" fill="#edf5ef"/>`;
-      svg += `<text x="${left - 12}" y="${y + 4}" text-anchor="end" font-size="11" fill="#304f40">${escapeHTML(row.key)}</text><line x1="${x(row.mean - row.sd)}" x2="${x(row.mean + row.sd)}" y1="${y}" y2="${y}" stroke="${color}" stroke-width="3"/>`;
+      svg += `<text x="${left - 12}" y="${y + 4}" text-anchor="end" font-size="11" fill="#304f40">${escapeHTML(state.scope === 'global' ? solutionName(row.key) : row.key)}</text><line x1="${x(row.mean - row.sd)}" x2="${x(row.mean + row.sd)}" y1="${y}" y2="${y}" stroke="${color}" stroke-width="3"/>`;
       runs.filter(run => run.key === row.key && Number.isFinite(run.silhouette)).forEach((run, j) => {
         svg += `<circle cx="${x(run.silhouette)}" cy="${y + (j - 2) * 2}" r="3" fill="#b2c0b5"><title>Seed ${run.seed}: ${run.silhouette}</title></circle>`;
       });
-      svg += `<circle cx="${x(row.mean)}" cy="${y}" r="4" fill="${color}"/><text x="${width - right + 14}" y="${y + 4}" font-size="11" fill="#304f40">${row.mean.toFixed(5)}</text>`;
+      svg += `<circle cx="${x(row.mean)}" cy="${y}" r="4" fill="${color}"/><text x="${width - right + 14}" y="${y + 4}" font-size="11" fill="#304f40">${row.mean.toFixed(compact ? 4 : 5)}</text>`;
     });
     $('metricPlot').innerHTML = svg + '</svg>';
   }
 
   function renderSeedTable() {
     const filter = $('seedFilter').value;
-    table($('seedTable'), seeds().filter(row => !filter || row.key === filter), [
+    table($('seedTable'), seeds().filter(row => (state.scope !== 'global' || comparableGlobalKeys.includes(row.key)) && (!filter || row.key === filter)
+    ), [
       ['key', 'Solution'], ['seed', 'Seed'], ['groups', 'Groups'], ['silhouette', 'Original-space silhouette'],
       ['inertia', 'Fit-space inertia'], ['min_size', 'Smallest group'], ['max_size', 'Largest group'],
       ['small_groups', 'Groups <10'], ...(state.scope === 'global'
@@ -788,8 +1173,38 @@
     ]);
   }
 
+  let showAllGlobalSolutions = false;
+
+  // Compact comparison: three configurations per method/representation,
+  // with comparable median group counts. The complete comparison and
+  // unfiltered metrics export remain available.
+  const comparableGlobalKeys = [
+    'kmeans_k5', 'kmeans_k10',
+    'pca50_k5', 'pca50_k10',
+    'pca100_k5', 'pca100_k10',
+    'leiden_r0.5', 'leiden_r1'
+  ];
+
+  function comparableGlobalSolutions(rows) {
+    const byKey = new Map(rows.map(row => [row.key, row]));
+    return comparableGlobalKeys.map(key => byKey.get(key)).filter(Boolean);
+  }
+
   function renderMetrics() {
     const rows = summaries(), runs = seeds(), current = rows.find(isChosen);
+    const global = state.scope === 'global';
+    const compact = global && !showAllGlobalSolutions;
+    const displayed = compact ? comparableGlobalSolutions(rows) : rows;
+    const visibleKeys = new Set(displayed.map(row => row.key));
+    const displayedRuns = runs.filter(run => visibleKeys.has(run.key));
+
+    $('metricViewControls').hidden = !global;
+    $('toggleMetricSolutions').textContent = showAllGlobalSolutions
+      ? 'View 12 selected solutions' : `View all ${rows.length} solutions`;
+    $('toggleMetricSolutions').setAttribute('aria-expanded', String(showAllGlobalSolutions));
+    $('metricViewNote').textContent = compact
+      ? 'Comparable configurations · 5, 10 and 15 groups'
+      : `Full comparison: ${rows.length} solutions`;
     for (const scope of ['global', 'local']) {
       const tab = $(scope + 'Tab'), active = scope === state.scope;
       tab.classList.toggle('active', active); tab.setAttribute('aria-selected', String(active)); tab.tabIndex = active ? 0 : -1;
@@ -797,19 +1212,29 @@
     $('evaluationPanel').setAttribute('aria-labelledby', state.scope + 'Tab');
     $('localMetricNote').hidden = state.scope !== 'local';
     $('metricBrief').innerHTML = `<div><span class="caption">${state.scope === 'global' ? 'CURRENT SOLUTION' : 'SELECTED LOCAL PROPOSAL'}</span><strong class="solution-value">${current ? escapeHTML(state.scope === 'global' ? solutionName(current.key) : current.key) : 'Select a Leiden parent'}</strong></div><div><span class="caption">MEAN SILHOUETTE</span><strong>${current ? current.mean.toFixed(5) : '—'}</strong></div><div><span class="caption">MEAN ARI</span><strong>${current ? current.ari.toFixed(3) : '—'}</strong></div><div><span class="caption">EVALUATED RUNS</span><strong>${formatNumber(runs.length)}</strong></div>`;
-    plotMetrics(rows, runs);
-    table($('summaryTable'), rows, [['key', 'Solution'], ['groups', 'Median groups / K'], ['range', 'Group range'],
-      ['mean', 'Mean silhouette'], ['sd', 'Silhouette SD'], ['ari', 'Mean ARI'], ['minARI', 'Minimum ARI'], ['seed', 'Representative seed']], isChosen);
-    setOptions($('seedFilter'), [['', 'All runs'], ...rows.map(row => [row.key, row.key])], current?.key || '');
+    plotMetrics(displayed, displayedRuns);
+    if (compact) {
+      const featured = displayed.map(row => ({
+        ...row, label: solutionName(row.key),
+        mean: row.mean.toFixed(4), ari: row.ari.toFixed(3)
+      }));
+      table($('summaryTable'), featured, [
+        ['label', 'Solution'], ['groups', 'Median groups / K'], ['range', 'Group range'],
+        ['mean', 'Mean silhouette'], ['ari', 'Mean ARI']
+      ], isChosen);
+    } else {
+      table($('summaryTable'), rows, [['key', 'Solution'], ['groups', 'Median groups / K'], ['range', 'Group range'],
+        ['mean', 'Mean silhouette'], ['sd', 'Silhouette SD'], ['ari', 'Mean ARI'], ['minARI', 'Minimum ARI'], ['seed', 'Representative seed']], isChosen);
+    }
+    setOptions($('seedFilter'), [['', 'All runs'], ...displayed.map(row => [row.key, row.key])], current?.key || '');
     renderSeedTable();
   }
 
-  // Download helpers: all exports are generated from the current local dataset.
+  // 10. Browser-generated downloads and reproducibility exports.
 
   /**
    * Download a browser-generated file and release its object URL after the click is processed.
    */
-
   function downloadBlob(filename, blob) {
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement('a');
@@ -829,9 +1254,8 @@
    * Serialize the established CSV column order with a UTF-8 BOM and CRLF rows.
    * Escape quotes and guard text cells against spreadsheet formula interpretation.
    */
-
   function csvText(records) {
-    const keys = ['PMID', 'Year', 'Title', 'solution', 'group', 'group_name', 'subtopic_id', 'subtopic_name', 'UMAP1', 'UMAP2'];
+    const keys = ['PMID', 'Year', 'Title', 'solution', 'group', 'group_name', 'subtopic_id', 'subtopic_name', 'UMAP1', 'UMAP2', 'Authors', 'Affiliations', 'MatchedAuthors', 'MatchedFields', 'SearchQuery'];
     const cell = value => {
       let text = String(value ?? '');
       // Prevent spreadsheet formula interpretation in downloaded metadata.
@@ -844,9 +1268,7 @@
   /**
    * Apply pending search text before exporting the active selection and reviewed topic names.
    */
-
   function exportArticles() {
-    // Apply any pending search input before producing an export.
     clearTimeout(searchTimer);
     filterDocs();
     const rows = visibleDocs.map(record => {
@@ -854,7 +1276,12 @@
       const sub = recordSubtopic(record);
       return { PMID: record.PMID, Year: record.Year, Title: record.Title, solution: state.solution,
         group, group_name: displayName(group), subtopic_id: sub, subtopic_name: sub ? displayName(group, sub) : '',
-        UMAP1: Number(record.UMAP1), UMAP2: Number(record.UMAP2) };
+        UMAP1: Number(record.UMAP1), UMAP2: Number(record.UMAP2),
+        Authors: (record.Authors || []).join('; '),
+        Affiliations: (record.Affiliations || []).join(' | '),
+        MatchedAuthors: (publicationMatches.get(record.i)?.authors || []).join('; '),
+        MatchedFields: (publicationMatches.get(record.i)?.fields || []).join('; '),
+        SearchQuery: activePublicationSearch?.raw || '' };
     });
     download('bioinformatics_spain_articles.csv', csvText(rows), 'text/csv;charset=utf-8');
     update(); notify(`${formatNumber(rows.length)} article records exported.`);
@@ -863,7 +1290,6 @@
   /**
    * Draw the current filtered view before encoding the map as PNG.
    */
-
   function exportMap() {
     clearTimeout(searchTimer);
     filterDocs();
@@ -876,6 +1302,103 @@
     }, 'image/png');
   }
 
+  /** Open a print-ready map document using the current filtered view. */
+  function exportMapPDF() {
+    const pdfWindow = window.open('', '_blank');
+
+    if (!pdfWindow) {
+      notify('Please allow pop-ups to export the map.');
+      return;
+    }
+
+    clearTimeout(searchTimer);
+    update();
+    layerKey = '';
+    draw();
+
+    const image = canvas.toDataURL('image/png');
+
+    pdfWindow.document.write(`
+      <!DOCTYPE html>
+      <html lang="en">
+      <head>
+        <title>Bioinformatics Spain - UMAP</title>
+
+        <style>
+          @page {
+            size: A4 landscape;
+            margin: 14mm;
+          }
+
+          body {
+            font-family: Arial, sans-serif;
+            color: #172d39;
+            margin: 0;
+          }
+
+          h1 {
+            font-size: 22px;
+            margin-bottom: 5px;
+          }
+
+          p {
+            font-size: 12px;
+            color: #64748b;
+          }
+
+          img {
+            display: block;
+            width: 100%;
+            max-height: 135mm;
+            object-fit: contain;
+          }
+
+          footer {
+            margin-top: 12px;
+            padding-top: 8px;
+            border-top: 1px solid #dddddd;
+            font-size: 10px;
+          }
+        </style>
+      </head>
+
+      <body>
+        <h1>Bioinformatics in Spain · 2000–2025</h1>
+
+        <p>Semantic topic map · BiomedBERT · UMAP</p>
+
+        <p>
+          ${escapeHTML(solutionName(state.solution))}
+          · ${formatNumber(visibleDocs.length)} highlighted publications
+        </p>
+
+        <img class="pdf-map" src="${image}" alt="UMAP topic map">
+
+        <footer>
+          Bioinformatics in Spain — Research Explorer
+        </footer>
+      </body>
+      </html>
+    `);
+
+    pdfWindow.document.close();
+
+    const pdfImage = pdfWindow.document.querySelector('.pdf-map');
+
+    const printMap = () => {
+      pdfWindow.focus();
+      pdfWindow.print();
+    };
+
+    if (pdfImage.complete) {
+      printMap();
+    } else {
+      pdfImage.addEventListener('load', printMap, { once: true });
+    }
+  }
+
+  /** Export all supplied metric runs, irrespective of the compact chart view. */
+
   function exportMetrics() {
     download('bioinformatics_spain_metrics.json', JSON.stringify({
       global_summaries: Object.fromEntries(Object.entries(corpus.solutions).map(([key, value]) => [key, value.summary])),
@@ -885,9 +1408,14 @@
     }, null, 2));
   }
 
+  /** Export the public provenance record supplied with the corpus. */
+
   function exportProvenance() {
     download('bioinformatics_spain_provenance.json', JSON.stringify(corpus.provenance, null, 2));
   }
+
+  // 11. Review import and export.
+  // Retain the review schema version and coordinate fingerprint for compatibility.
 
   function exportReviews() {
     download('bioinformatics_spain_reviews.json', JSON.stringify({ format: REVIEW_FORMAT, version: REVIEW_VERSION,
@@ -898,7 +1426,6 @@
   /**
    * Validate format, version, corpus fingerprint and entries before merging imported edits.
    */
-
   async function importReviews(event) {
     const file = event.target.files[0];
     if (!file) return;
@@ -906,7 +1433,7 @@
       if (file.size > MAX_REVIEW_FILE_BYTES) throw new Error('The review file must be smaller than 2 MB.');
       const parsed = JSON.parse(await file.text());
       if (parsed.format !== REVIEW_FORMAT || parsed.version !== REVIEW_VERSION || parsed.coordinate_sha256 !== corpusFingerprint) {
-        throw new Error('This review file does not match the current corpus.');
+        throw new Error('This review file does not match the current compendium.');
       }
       const imported = cleanReviews(parsed.reviews);
       if (Object.keys(imported).length !== Object.keys(parsed.reviews || {}).length) throw new Error('The review file contains invalid entries.');
@@ -933,11 +1460,11 @@
     if (key) { delete reviews[key]; saveReviews('Original proposal restored.'); refreshGroups(); update(); }
   }
 
+  // 12. Event binding and application initialization.
 
   /**
    * Wire selection controls, pagination and accessible evaluation tabs once.
    */
-
   function bindInterfaceEvents() {
     $('solution').addEventListener('change', () => {
       state.solution = $('solution').value;
@@ -978,19 +1505,24 @@
     });
     $('mapMode').addEventListener('change', () => { state.mapMode = $('mapMode').value; update(); });
     $('labelMode').addEventListener('change', () => { state.labelMode = $('labelMode').value; requestDraw(); });
-    $('allSubgroups').addEventListener('click', () => {
-      state.mapMode = 'subgroups';
-      state.group = state.subgroup = '';
-      state.page = 0;
-      refreshGroups();
-      update();
-      renderMetrics();
-    });
     $('legend').addEventListener('click', event => {
       const button = event.target.closest('button[data-category]');
       if (button) focusCategory(button.dataset.category);
     });
     $('articleTable').addEventListener('click', event => {
+      const authorsToggle = event.target.closest('button.authors-ellipsis');
+      if (authorsToggle) {
+        const cell = authorsToggle.closest('.authors-cell');
+        if (!cell) return;
+        const showFull = !authorsToggle.classList.contains('authors-collapse');
+        cell.querySelector('.authors-preview').hidden = showFull;
+        cell.querySelector('.authors-expanded').hidden = !showFull;
+        const nextControl = cell.querySelector(showFull
+          ? '.authors-expanded .authors-ellipsis'
+          : '.authors-preview .authors-ellipsis');
+        if (nextControl) nextControl.focus({preventScroll: true});
+        return;
+      }
       const button = event.target.closest('button[data-pmid]');
       if (!button) return;
       const record = byPMID.get(button.dataset.pmid);
@@ -1006,6 +1538,10 @@
     });
     $('prevArticles').addEventListener('click', () => { if (state.page > 0) state.page--; renderArticles(); $('articleTable').scrollTop = 0; });
     $('nextArticles').addEventListener('click', () => { if ((state.page + 1) * PAGE_SIZE < visibleDocs.length) state.page++; renderArticles(); $('articleTable').scrollTop = 0; });
+    $('toggleMetricSolutions').addEventListener('click', () => {
+      showAllGlobalSolutions = !showAllGlobalSolutions;
+      renderMetrics();
+    });
     function selectScope(scope) { state.scope = scope; renderMetrics(); }
     for (const scope of ['global', 'local']) {
       $(scope + 'Tab').addEventListener('click', () => selectScope(scope));
@@ -1019,24 +1555,49 @@
     $('seedFilter').addEventListener('change', renderSeedTable);
   }
 
-
   /**
    * Populate selectors, corpus totals and provenance, then render the initial view.
    */
-
   function initializeInterface() {
-    setOptions($('solution'), Object.keys(corpus.solutions).map(key => [key,
+    setOptions($('solution'), comparableGlobalKeys.map(key => [key,
       solutionName(key) + (key === DEFAULT_SOLUTION ? ' · proposed hierarchy' : '')]), state.solution);
     setOptions($('labelMode'), [['names_counts', 'Names + article counts'], ['names', 'Names'],
       ['ids', 'IDs'], ['counts', 'Article counts'], ['hidden', 'Hidden']], state.labelMode);
     setOptions($('year'), [['', 'All years'], ...[...new Set(docs.map(record => record.Year))].sort().reverse().map(year => [year, year])], '');
     $('corpusCount').textContent = formatNumber(corpus.provenance.corpus_articles);
     $('plottedCount').textContent = formatNumber(docs.length);
-    $('coverageNote').textContent = `${(docs.length / corpus.provenance.corpus_articles * 100).toFixed(1)}% of the full corpus`;
+    $('coverageNote').textContent = `${(docs.length / corpus.provenance.corpus_articles * 100).toFixed(1)}% of the full compendium`;
     $('broadCount').textContent = formatNumber(Object.keys(corpus.names.parent_names).length);
-    $('solutionCount').textContent = formatNumber(Object.keys(corpus.solutions).length);
+    $('solutionCount').textContent = formatNumber(comparableGlobalKeys.length);
     $('runsNote').textContent = `${formatNumber(corpus.seedMetrics.length)} global runs · five seeds each`;
-    $('provenance').textContent = JSON.stringify(corpus.provenance, null, 2);
+    const provenance = corpus.provenance;
+    const method = provenance.method_config || {};
+    const index = method.index_config || {};
+    const params = method.parameters || {};
+    const local = provenance.local_exploration || {};
+    const list = values => Array.isArray(values) ? values.join(', ') : 'Not specified';
+    const pca = (method.pca || []).map(item =>
+      `${item.dimensions} dimensions (${(item.variance_explained * 100).toFixed(1)}% variance)`).join('; ');
+    const versionNames = {python: 'Python', numpy: 'NumPy', sklearn: 'scikit-learn',
+      scipy: 'SciPy', igraph: 'igraph', leidenalg: 'leidenalg', matplotlib: 'Matplotlib'};
+    const versions = Object.entries(method.versions || {}).map(([key, value]) =>
+      `${versionNames[key] || key} ${value}`).join(' · ');
+    const entries = [
+      ['Publication compendium', `${formatNumber(provenance.corpus_articles)} publications · ${formatNumber(docs.length)} mapped`],
+      ['Model and representation', `${provenance.model_family || 'BiomedBERT'} · ${index.dimensions || '—'} embedding dimensions · frozen encoder`],
+      ['Text fragmentation', `${index.chunk_tokens || '—'} tokens per fragment · ${index.overlap ?? '—'} token overlap`],
+      ['Pooling and normalisation', 'Mean of non-special token vectors; fragment and article L2 normalisation'],
+      ['Global evaluation', `${Object.keys(corpus.solutions).length} clustering solutions · ${corpus.seedMetrics.length} runs`],
+      ['K-means configurations', `K = ${list(params.ks)} · ${params.n_init || '—'} initialisations`],
+      ['PCA configurations', pca || 'Not specified'],
+      ['Leiden configurations', `Resolutions ${list(params.resolutions)} · ${params.neighbors || '—'} graph neighbours`],
+      ['Random seeds', list(params.seeds)],
+      ['Silhouette', `Cosine distance in original embedding space · ${formatNumber(provenance.global_silhouette_sample_size)} sampled articles`],
+      ['Local exploration', `K = ${list(local.ks)} · ${local.runs || '—'} evaluated runs`],
+      ['Scientific software', versions || 'Not specified']
+    ];
+    table($('provenance'), entries.map(([parameter, value]) => ({parameter, value})),
+      [['parameter', 'Parameter'], ['value', 'Configuration']]);
     refreshGroups();
     update();
     renderMetrics();
@@ -1046,7 +1607,6 @@
   /**
    * Keep canvas geometry synchronized with layout changes, with a window-resize fallback.
    */
-
   function observeMapSize() {
     if ('ResizeObserver' in window) new ResizeObserver(resize).observe(canvas.parentElement);
     else window.addEventListener('resize', resize);
@@ -1055,7 +1615,6 @@
   /**
    * Update aria-current from visible sections without changing document scroll position.
    */
-
   function observeNavigation() {
     if ('IntersectionObserver' in window) {
       const observer = new IntersectionObserver(entries => {
@@ -1073,6 +1632,7 @@
   function bindExportEvents() {
     $('downloadArticles').addEventListener('click', exportArticles);
     $('downloadMap').addEventListener('click', exportMap);
+    $('downloadMapPDF').addEventListener('click', exportMapPDF);
     $('downloadMetrics').addEventListener('click', exportMetrics);
     $('downloadProvenance').addEventListener('click', exportProvenance);
   }
