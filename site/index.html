@@ -1,4 +1,15 @@
 <!doctype html>
+<!--
+  Bioinformatics in Spain — Research Explorer
+
+  This document defines the accessible interface and stable element identifiers
+  used by app.js. The application loads the supplied research data at runtime.
+  Shared styles belong to styles.css, while publication-table.css owns the
+  publication browser layout. Keep the two stylesheets in this order.
+
+  Asset URL versions are based on file content. Refresh them whenever a
+  JavaScript or stylesheet file changes to prevent stale browser assets.
+-->
 <html lang="en">
   <head>
     <meta charset="utf-8">
@@ -14,12 +25,13 @@
       rel="icon"
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='10' fill='%23112e39'/%3E%3Cpath d='M11 28L18 12L28 25M11 28L28 25M18 12L30 11' fill='none' stroke='%237bd7c2' stroke-width='2'/%3E%3Cg fill='%23fff'%3E%3Ccircle cx='11' cy='28' r='3'/%3E%3Ccircle cx='18' cy='12' r='3'/%3E%3Ccircle cx='28' cy='25' r='3'/%3E%3Ccircle cx='30' cy='11' r='2'/%3E%3C/g%3E%3C/svg%3E"
     >
-    <link rel="stylesheet" href="./assets/css/styles.css">
+    <link rel="stylesheet" href="./assets/css/styles.css?v=bb3f30741d3e">
+    <link rel="stylesheet" href="./assets/css/publication-table.css?v=eaadb37c1c1a">
   </head>
   <body>
     <a class="skip-link" href="#explore">Skip to the research explorer</a>
 
-    <!-- Section IDs below are also used by app.js and the navigation links. -->
+    <!-- Primary navigation: fragment links correspond to stable section IDs. -->
     <header class="topbar">
       <nav class="container nav-inner" aria-label="Main navigation">
         <div class="nav-links">
@@ -40,6 +52,7 @@
       </p>
     </noscript>
     <main id="top">
+      <!-- Research introduction and entry points. -->
       <section class="hero" aria-labelledby="pageTitle">
         <div class="container hero-inner">
           <div>
@@ -58,9 +71,9 @@
       <div class="container">
 
         <!-- Corpus totals are populated after the research dataset loads. -->
-        <div class="stats" aria-label="Corpus overview">
+        <div class="stats" role="group" aria-label="Corpus overview">
           <div class="stat">
-            <div class="stat-top">PUBLICATIONS IN CORPUS <span aria-hidden="true">↗</span></div>
+            <div class="stat-top">PUBLICATIONS IN THE COMPENDIUM</div>
             <strong id="corpusCount">—</strong>
             <small>Study period: 2000–2025</small>
           </div>
@@ -70,14 +83,14 @@
             <small id="coverageNote">Embedded publication records</small>
           </div>
           <div class="stat">
-            <div class="stat-top">BROAD RESEARCH GROUPS</div>
-            <strong class="stat-accent" id="broadCount">—</strong>
-            <small>Proposed Leiden hierarchy</small>
-          </div>
-          <div class="stat">
             <div class="stat-top">CLUSTERING SOLUTIONS</div>
             <strong id="solutionCount">—</strong>
             <small id="runsNote">Compared across five seeds</small>
+          </div>
+          <div class="stat">
+            <div class="stat-top">BROAD RESEARCH GROUPS</div>
+            <strong class="stat-accent" id="broadCount">—</strong>
+            <small>Proposed Leiden hierarchy</small>
           </div>
         </div>
 
@@ -107,23 +120,40 @@
                 <select id="subgroup"></select>
               </div>
             </div>
+            <!-- Map appearance controls do not modify coordinates or clustering assignments. -->
+            <div class="map-settings">
+              <span class="settings-title">Map settings</span>
+              <div class="controls-inline">
+                <label for="mapMode">Colour by</label>
+                <select id="mapMode">
+                  <option value="parents">Broad research groups</option>
+                  <option value="subgroups">Research subtopics</option>
+                </select>
+                <label for="labelMode">Labels</label>
+                <select id="labelMode">
+                  <option value="names_counts" selected>Names + article counts</option>
+                  <option value="names">Names</option>
+                  <option value="ids">IDs</option>
+                  <option value="counts">Article counts</option>
+                  <option value="hidden">Hidden</option>
+                </select>
+              </div>
+            </div>
             <div class="explorer-grid" id="mapGrid">
               <div class="map-panel">
                 <div class="map-topline">
-                  <div class="controls-inline">
-                    <label for="mapMode">Colour</label>
-                    <select id="mapMode">
-                      <option value="parents">Broad groups</option>
-                      <option value="subgroups">All subgroups</option>
-                    </select>
-                    <label for="labelMode">Labels</label>
-                    <select id="labelMode">
-                      <option value="names_counts" selected>Names + article counts</option>
-                      <option value="names">Names</option>
-                      <option value="ids">IDs</option>
-                      <option value="counts">Article counts</option>
-                      <option value="hidden">Hidden</option>
-                    </select>
+                  <div class="map-toolbar-actions">
+                    <button id="expandMap" aria-expanded="false" aria-controls="mapGrid" type="button">
+                      Expand map
+                    </button>
+
+                    <button id="downloadMap" type="button">
+                      PNG ↓
+                    </button>
+
+                    <button id="downloadMapPDF" type="button">
+                      PDF ↓
+                    </button>
                   </div>
                 </div>
                 <div class="canvasbox">
@@ -135,7 +165,7 @@
                     aria-describedby="mapHelp"
                   ></canvas>
                   <div id="tooltip" class="tip" role="tooltip"></div>
-                  <div class="map-controls" aria-label="Map zoom controls">
+                  <div class="map-controls" role="group" aria-label="Map zoom controls">
                     <button id="zoomIn" aria-label="Zoom in" title="Zoom in" type="button">
                       +
                     </button>
@@ -156,16 +186,12 @@
                   <span>Scroll to zoom · drag to pan · select a point or group label</span>
                   <span id="zoomLevel">100%</span>
                 </div>
-                <div id="legend" class="legend" aria-label="Select a research group"></div>
-                <p id="mapViewNote" class="map-note"></p>
-                <div class="actions map-exports">
-                  <div class="actions">
-                    <button id="allSubgroups" type="button">Show all subgroups</button>
-                    <button id="expandMap" aria-expanded="false" type="button">Expand map</button>
-                  </div>
-                  <button id="downloadMap" type="button">Export map ↗ PNG</button>
+                <div id="articleInfo" class="article-detail" aria-live="polite">
+                  <div class="eyebrow">Selected publication</div>
+                  <p>Select any point on the map to inspect its publication.</p>
                 </div>
-                <div id="articleInfo" class="article-detail" hidden aria-live="polite"></div>
+                <div id="legend" class="legend" role="group" aria-label="Select a research group"></div>
+                <p id="mapViewNote" class="map-note"></p>
               </div>
               <aside class="inspector" aria-labelledby="groupTitle">
                 <div class="eyebrow">Research group inspector</div>
@@ -187,6 +213,7 @@
                     </details>
                   </div>
                   <div>
+                    <!-- Reviews are local annotations, not changes to the supplied assignments. -->
                     <details id="reviewEditor">
                       <summary>Review the name and scope</summary>
                       <div class="control">
@@ -212,8 +239,8 @@
                       </div>
                     </details>
                     <div id="saveStatus" class="status" role="status"></div>
-                    <div class="review-tools">
-                      <span class="field-label">Your review workspace</span>
+                    <details class="review-tools">
+                      <summary>Review workspace</summary>
                       <div class="actions">
                         <button id="exportReviews" type="button">Export reviews</button>
                         <button id="importReviews" type="button">Import reviews</button>
@@ -222,7 +249,7 @@
                       <p>
                         Edits are saved in this browser. Export a copy to move them between devices.
                       </p>
-                    </div>
+                    </details>
                   </div>
                 </div>
               </aside>
@@ -245,7 +272,7 @@
           <div class="surface">
             <div class="browser-controls">
               <div class="control">
-                <label for="search">Search by title or PMID</label>
+                <label for="search">Search publications</label>
                 <div class="search-input">
                   <svg fill="none" aria-hidden="true" viewBox="0 0 24 24">
                     <circle cx="10.5" cy="10.5" r="6.5" stroke="currentColor" stroke-width="1.8"></circle>
@@ -254,7 +281,7 @@
                   <input
                     id="search"
                     type="search"
-                    placeholder="e.g. single-cell, plant, 31834368"
+                    placeholder="Title, PMID, author, city or institution"
                     autocomplete="off"
                   >
                 </div>
@@ -287,12 +314,14 @@
             ></div>
             <div class="pagination">
               <button id="prevArticles" type="button">← Previous</button>
-              <span id="articlePage"></span>
+              <span id="articlePage" aria-live="polite"></span>
               <button id="nextArticles" type="button">Next →</button>
             </div>
           </div>
           <div id="examples" class="examples"></div>
         </section>
+
+        <!-- Evaluation: compact visual comparisons and complete exported metrics. -->
         <section id="evaluation" class="section" aria-labelledby="evaluationTitle">
           <div class="section-heading">
             <div>
@@ -307,20 +336,21 @@
             <div class="metrics-top">
               <div class="metrics-description">
                 <p>
-                  Leiden at resolution 0.5 achieves the highest mean global silhouette among the
-                  supplied solutions (0.16820). However, this low positive value indicates weak
-                  separation and substantial thematic overlap in the original embedding space; it
-                  does not demonstrate clearly distinct research groups. K-means with five groups
-                  shows greater stability across seeds (mean ARI 0.988).
-
-                  The overlap may partly reflect the interdisciplinary nature of bioinformatics,
-                  where methods, data types and biological questions are shared across research areas.
-                  This is a possible interpretation rather than an established explanation; embedding
-                  and clustering choices may also influence separation. The proposed hierarchy is
-                  therefore an exploratory framework that combines quantitative evidence with the
-                  interpretation of terms and example articles.
+                  Across 22 global alternatives evaluated with five random seeds each,
+                  Leiden (resolution 0.5) gives the highest mean silhouette (0.1682), while
+                  PCA 50 + K-means (K = 5) achieves the highest mean ARI (0.989).
+                  The low absolute silhouette values indicate weak separation and thematic
+                  overlap in the original embedding space. This may partly reflect the
+                  interdisciplinary nature of bioinformatics, alongside representation and
+                  clustering choices. The proposed hierarchy remains exploratory.
                 </p>
-                <div class="metric-explainer"><strong>Silhouette</strong> describes separation in the original embedding space. Values near zero indicate overlap; this descriptive score is not a p-value.<br><strong>Adjusted Rand index (ARI)</strong> measures agreement between seeds. It does not provide external validation.</div>
+                <div class="metric-explainer">
+                  <strong>Silhouette</strong> describes separation in the original embedding space.
+                  Values near zero indicate overlap; this descriptive score is not a p-value.
+                  <br>
+                  <strong>Adjusted Rand index (ARI)</strong> measures agreement between seeds.
+                  It does not provide external validation.
+                </div>
               </div>
               <div class="tabs" role="tablist" aria-label="Evaluation scope">
                 <button
@@ -349,11 +379,23 @@
             <!-- Both evaluation tabs use this panel; keep their ARIA references in sync. -->
             <div id="evaluationPanel" role="tabpanel" aria-labelledby="globalTab">
               <div id="metricBrief" class="metricbrief"></div>
+              <div id="metricViewControls" class="metric-view-controls">
+                <p id="metricViewNote" role="status"></p>
+                <button
+                  id="toggleMetricSolutions"
+                  type="button"
+                  hidden
+                  aria-expanded="false"
+                  aria-controls="metricPlot summaryTable"
+                >
+                  View all 22 solutions
+                </button>
+              </div>
               <div class="plot-wrap">
                 <div id="metricPlot"></div>
                 <p>
                   Small dots: individual seeds · large dot: mean · horizontal line: ±1 standard
-                  deviation. Green highlights the current proposal.
+                  deviation. Green highlights the current selection.
                 </p>
               </div>
               <div class="metrics-tables">
@@ -384,7 +426,7 @@
                     aria-label="Individual clustering runs"
                   ></div>
                 </details>
-                <p id="localMetricNote" class="muted" style="margin-top:14px" hidden>
+                <p id="localMetricNote" class="muted" hidden>
                   Local silhouette scores are computed within each parent group and are not directly
                   comparable with global scores. Select a parent group to highlight its proposed
                   subdivision.
@@ -423,7 +465,7 @@
                 <p>
                   All 22 clustering solutions use the same supplied UMAP coordinates. Changing a
                   solution, label or colour only changes the display. The 5,785 mapped records are a
-                  subset of the full 5,914-publication corpus; this viewer does not assign a reason
+                  subset of the full 5,914-publication compendium; this viewer does not assign a reason
                   to the difference.
                 </p>
               </div>
@@ -440,25 +482,31 @@
             </div>
             <details>
               <summary>Technical provenance and analysis configuration</summary>
-              <p class="muted" style="margin-top:12px">
-                The checkpoint identifier is retained from the supplied analysis. Its name indicates
-                a fine-tuned checkpoint; frozen extraction does not imply that it was never
-                fine-tuned. Absolute workstation paths have been reduced to their filenames for this
-                public viewer.
+              <p class="muted provenance-note">
+                Scientific parameters and software versions are listed below. The supplied
+                checkpoint was identified as fine-tuned and the encoder was frozen during
+                extraction. Internal identifiers and workstation-specific details are omitted
+                from this public view; the JSON export retains scientific integrity fingerprints.
               </p>
-              <pre id="provenance"></pre>
+              <div
+                id="provenance"
+                class="tablebox provenance-table"
+                tabindex="0"
+                role="region"
+                aria-label="Scientific analysis configuration"
+              ></div>
               <button id="downloadProvenance" type="button">Download provenance JSON</button>
             </details>
           </div>
         </section>
-        <footer class="footer"></footer>
       </div>
     </main>
     <div id="toast" class="toast" role="status" hidden></div>
 
-    <!-- Bootstrap review state: app.js reads this element by ID. Keep its contents valid JSON. -->
+    <!-- Optional bootstrap review state; keep valid JSON and the stable ID.
+         app.js merges these annotations with compatible browser-local reviews. -->
     <script id="initial-review" type="application/json">{}</script>
-    <script src="./assets/js/app.js?v=20261214-5" defer></script>
+    <script src="./assets/js/app.js?v=bcf00b0131ad" defer></script>
 
     <!-- Native fragment navigation keeps this control usable without JavaScript. -->
     <a href="#top" class="back-to-top" aria-label="Back to top">

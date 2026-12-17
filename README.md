@@ -17,7 +17,9 @@ Alternative clustering solutions are compared to examine thematic structure and 
 
 ## ✍️ Authors
 
-Julen Santiago-Agredano<sup>1,&#42;</sup>, Emma Pérez-García<sup>2,3,&#42;</sup>, Fabian Robledo-Yagüe<sup>1</sup>, Ana Conesa<sup>1,&#42;</sup> and Javier De Las Rivas<sup>2,3</sup>.
+Julen Santiago-Agredano<sup>1,&#42;</sup>, Emma Pérez-García<sup>2,3,&#42;</sup>, Fabian Robledo-Yagüe<sup>1</sup>, Eva
+Alloza Anguiano <sup>4</sup>, Holly Gillard <sup>4</sup>, Enrique Carrillo de Santa Pau <sup>5</sup>, Alex Sánchez-Pla <sup>6</sup> ,
+Salvador Capella-Gutierrez <sup>4</sup>, Ana Conesa<sup>1,&#42;</sup> and Javier De Las Rivas<sup>2,3</sup>.
 
 ### Affiliations
 
@@ -26,6 +28,13 @@ Julen Santiago-Agredano<sup>1,&#42;</sup>, Emma Pérez-García<sup>2,3,&#42;</su
 2. Cancer Research Center (CiC, CSIC/USAL), Consejo Superior de Investigaciones Científicas (CSIC) and University of Salamanca (USAL), 37007 Salamanca, Spain.
 
 3. Instituto de Investigación Biomédica de Salamanca (IBSAL), CANC-14, Complejo Asistencial Universitario de Salamanca, 37007 Salamanca, Spain.
+
+4. Barcelona Supercomputing Center (BSC), Spanish National Bioinformatics Institute (INB/ELIXIR-
+ES), Barcelona, Spain.
+
+5. Computational Biology Group, IMDEA Nutrition Institute, Madrid, Spain.
+
+6. Department of Genetics, Microbiology and Statistics, Universitat de Barcelona, Barcelona, Spain.
 
 <sup>*</sup> *These authors contributed equally to this work.*
 

@@ -1,0 +1,137 @@
+/**
+ * Bioinformatics Research Explorer — publication table.
+ *
+ * Loaded after styles.css, which provides the shared typography, theme,
+ * table states and keyboard-focus styles.
+ *
+ * This file owns publication-specific column geometry, text wrapping and
+ * the inline controls used to expand abbreviated author lists. All rules
+ * are scoped to #articleTable so that evaluation tables remain independent.
+ */
+
+/* 1. Column dimensions and scroll containment. */
+#articleTable {
+  --publication-table-min-width: 900px;
+  --publication-pmid-width: 116px;
+  --publication-year-width: 80px;
+  --publication-topic-width: 21%;
+  --publication-title-width: 40%;
+
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: auto;
+}
+
+/* Fixed layout prevents long titles from overriding the column dimensions.
+ * Narrow viewports scroll inside the table instead of clipping the content.
+ */
+#articleTable table {
+  table-layout: fixed;
+  width: 100%;
+  min-width: var(--publication-table-min-width);
+}
+
+/* Column groups define the preferred widths. Header selectors provide
+ * the equivalent layout when the table is rendered without a colgroup.
+ */
+#articleTable .pub-col-pmid,
+#articleTable th:nth-child(1) {
+  width: var(--publication-pmid-width);
+}
+
+#articleTable .pub-col-year,
+#articleTable th:nth-child(2) {
+  width: var(--publication-year-width);
+}
+
+#articleTable .pub-col-topic,
+#articleTable th:nth-child(3) {
+  width: var(--publication-topic-width);
+}
+
+/* Authors receive the available width after the other columns are sized. */
+#articleTable .pub-col-authors,
+#articleTable th:nth-child(4) {
+  width: auto;
+}
+
+#articleTable .pub-col-title,
+#articleTable th:nth-child(5) {
+  width: var(--publication-title-width);
+}
+
+/* 2. Cell alignment and wrapping. */
+#articleTable th,
+#articleTable td {
+  padding: 12px;
+  vertical-align: top;
+}
+
+/* Keep identifiers, publication years and external-link icons together. */
+#articleTable td:nth-child(1),
+#articleTable td:nth-child(2),
+#articleTable td:first-child a {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+#articleTable td:first-child a {
+  display: inline-block;
+}
+
+/* Topic names, authors and titles may wrap without truncating information. */
+#articleTable .topic-cell,
+#articleTable .authors-cell,
+#articleTable .title-cell,
+#articleTable .article-title-button {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+#articleTable .article-title-button {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+}
+
+/* 3. Author names and matching search results. */
+#articleTable .authors-cell {
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.6;
+  text-align: left;
+}
+
+#articleTable .authors-cell strong {
+  font-weight: 750;
+}
+
+/* 4. Inline author-list expansion.
+ *
+ * app.js inserts ellipsis buttons only where author names have been omitted.
+ * Expansion replaces the preview with the complete list; the shared [hidden]
+ * rule in styles.css ensures only one representation is visible at a time.
+ * The native button retains keyboard interaction and accessible focus.
+ */
+#articleTable button.authors-ellipsis {
+  display: inline;
+  min-height: 0;
+  min-width: 0;
+  width: auto;
+  height: auto;
+  margin: 0;
+  padding: 0 2px;
+  border: 0;
+  border-radius: 2px;
+  box-shadow: none;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  font-weight: 650;
+  vertical-align: baseline;
+  cursor: pointer;
+}
+
+#articleTable button.authors-ellipsis:hover {
+  text-decoration: underline;
+}

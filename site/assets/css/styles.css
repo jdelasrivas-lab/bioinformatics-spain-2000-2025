@@ -1,10 +1,19 @@
 /**
- * Bioinformatics Research Explorer — presentation layer.
+ * Bioinformatics Research Explorer — core presentation.
  *
- * Components precede responsive, reduced-motion and print overrides.
- * app.js controls dynamic content and the .active, .selected and .expanded states.
- * Preserve state selector specificity when changing component or breakpoint rules.
- * System fonts keep rendering independent of external font services.
+ * Responsibilities
+ * - Shared design tokens, typography, controls, layout and accessibility.
+ * - Research workflow, UMAP explorer, publication inspector and evaluation.
+ * - Responsive, reduced-motion and print styles.
+ *
+ * Stylesheet contract
+ * - publication-table.css is loaded after this file and owns the publication
+ *   table's column widths, wrapping and inline author expansion controls.
+ * - app.js controls dynamic markup and UI states, including .active,
+ *   .selected, .is-selected, .expanded and the [hidden] attribute.
+ * - Component rules precede media queries. Keep overrides scoped to their
+ *   component and preserve keyboard focus and horizontal scroll containment.
+ * - No external font service is required.
  */
 
 /* 1. Design tokens — shared colors, surfaces and component geometry. */
@@ -470,18 +479,31 @@ small,
   box-shadow: var(--shadow);
 }
 
-.stat {
-  padding: 22px 27px;
-  border-right: 1px solid var(--line);
+/* The four workflow steps use chevrons rather than borders between cards. */
+.stats > .stat {
+  position: relative;
+  padding: 24px 20px;
+  border: none;
+  text-align: center;
 }
 
-.stat:last-child {
-  border: 0;
+.stats > .stat:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  right: 0;
+  width: 10px;
+  height: 10px;
+  border-top: 2px solid #a8b8bd;
+  border-right: 2px solid #a8b8bd;
+  transform: translateY(-50%) rotate(45deg);
+  opacity: .8;
+  pointer-events: none;
 }
 
 .stat-top {
   display: flex;
-  justify-content: space-between;
+  justify-content: center;
   align-items: center;
   margin-bottom: 4px;
   color: var(--muted);
@@ -726,7 +748,7 @@ canvas:active {
 .inspector {
   padding: 23px 21px;
   border-left: 1px solid var(--line);
-  background: #fcfdfc;
+  background: #fafcfb;
   border-radius: 0 0 16px 0;
 }
 
@@ -736,7 +758,8 @@ canvas:active {
 }
 
 .inspector h3 {
-  font-size: 18px;
+  font-size: 20px;
+  line-height: 1.4;
   letter-spacing: -.3px;
   margin-bottom: 8px;
 }
@@ -766,11 +789,14 @@ canvas:active {
 
 .inspector details {
   margin-top: 16px;
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
 }
 
 .inspector summary {
   font-size: 12px;
-  font-weight: 650;
+  font-weight: 600;
+  color: #172d39;
   cursor: pointer;
 }
 
@@ -829,6 +855,45 @@ canvas:active {
   margin: 6px 0 0;
 }
 
+/* Map settings and toolbar actions. */
+.map-settings {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 16px;
+  padding: 14px 22px;
+  background: #f7f9f8;
+  border-bottom: 1px solid var(--line);
+}
+
+.settings-title {
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 650;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+}
+
+.map-settings .controls-inline {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.map-toolbar-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.map-toolbar-actions button {
+  font-size: 11px;
+  min-height: 32px;
+  padding: 6px 12px;
+}
+
 /* app.js toggles .expanded. Keep these state selectors more specific than the base layout. */
 .explorer-grid.expanded {
   grid-template-columns: 1fr;
@@ -843,11 +908,11 @@ canvas:active {
 }
 
 .article-detail {
-  margin: 14px 0 0;
-  padding: 13px;
+  margin: 14px 0;
+  padding: 18px;
   border: 1px solid var(--line);
-  background: #fafcfb;
-  border-radius: 7px;
+  border-radius: 9px;
+  background: #f8faf9;
   font-size: 12px;
 }
 
@@ -861,7 +926,82 @@ canvas:active {
   color: var(--accent);
 }
 
-/* 6. Publication browser, selection states and example records. */
+/* Selected publication: state, metadata and dismiss control. */
+.article-detail.is-selected {
+  background: #f0f7f4;
+  border: 1px solid #b7d5cb;
+  border-left: 3px solid #146b62;
+}
+
+.publication-status {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: #146b62;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  margin-bottom: 10px;
+}
+
+.selection-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #146b62;
+}
+
+.selected-publication-title {
+  display: block;
+  font-size: 14px;
+  line-height: 1.5;
+  color: #172d39;
+}
+
+.publication-metadata {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0;
+}
+
+.publication-metadata span {
+  padding: 3px 8px;
+  border-radius: 4px;
+  background: #e2eee8;
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.publication-link {
+  display: inline-block;
+  margin-top: 10px;
+  color: #146b62;
+  font-weight: 600;
+  font-size: 11px;
+}
+
+.publication-close {
+  margin-left: auto;
+  padding: 0 6px;
+  min-height: 24px;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font-size: 23px;
+  font-weight: 400;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.publication-close:hover {
+  color: var(--accent);
+  background: transparent;
+}
+
+/* 6. Publication browser, shared table states and example records.
+ * Column geometry and author expansion styles live in publication-table.css.
+ */
 .browser-controls {
   display: grid;
   grid-template-columns: minmax(240px, 1fr) 140px 165px auto;
@@ -970,8 +1110,6 @@ tr.selected {
 }
 
 .topic-cell {
-  min-width: 170px;
-  max-width: 225px;
   font-size: 10px;
   color: var(--muted);
   line-height: 1.5;
@@ -982,11 +1120,6 @@ tr.selected {
   color: var(--accent);
   font-size: 10px;
   font-weight: 600;
-}
-
-.title-cell {
-  min-width: 280px;
-  width: 62%;
 }
 
 .empty-results {
@@ -1196,6 +1329,27 @@ tr.selected {
   font-size: 11px;
 }
 
+/* Controls for the visible subset of clustering solutions. */
+
+.metric-view-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 0 25px 12px;
+}
+.metric-view-controls p {
+  flex: 1 1 260px;
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+.metric-view-controls button {
+  flex: none;
+  font-size: 11px;
+}
+
 /* 8. Methodology, provenance and footer. */
 .methodology {
   padding: 25px;
@@ -1344,10 +1498,6 @@ tr.selected {
     padding: 20px 16px;
   }
 
-  .stat {
-    padding: 20px;
-  }
-
   .map-topline {
     align-items: flex-start;
     flex-direction: column;
@@ -1402,12 +1552,18 @@ tr.selected {
     grid-template-columns: repeat(2, 1fr);
   }
 
-  .stat:nth-child(2) {
-    border-right: 0;
+  /* Chevron direction is ambiguous in a two-column workflow. */
+  .stats > .stat:not(:last-child)::after {
+    display: none;
   }
 
-  .stat:nth-child(-n+2) {
-    border-bottom: 1px solid var(--line);
+  .map-settings {
+    gap: 10px;
+    padding: 12px 16px;
+  }
+
+  .settings-title {
+    width: 100%;
   }
 
   .stat strong {
@@ -1561,10 +1717,6 @@ tr.selected {
   .hero-actions .btn-link {
     font-size: 11px;
     padding: 8px 12px;
-  }
-
-  .stat {
-    padding: 16px;
   }
 
   .stat-top,
@@ -1729,10 +1881,6 @@ tr.selected {
   .section,
   .stats {
     margin-bottom: 20px;
-  }
-
-  .stat {
-    padding: 12px;
   }
 
   .canvasbox {
